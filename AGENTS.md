@@ -1,20 +1,21 @@
 # AGENTS.md
 
-This is the canonical project guide for coding agents working in this repository.
+UMC Desk는 UMC 활동과 운영 업무를 지원하는 SwiftUI 기반 macOS 앱이다.
 
-> **구조 안내**: 이 파일은 **핵심 요약 + 절대 규칙 + 레퍼런스 인덱스**만 담는 허브입니다.
-> 주제별 상세 내용은 `docs/Codex/` 로 분리되어 있으며, **필요할 때 해당 파일을 `Read` 로 열어** 참고합니다.
-> (컨텍스트 절약을 위해 `@import` 로 전체를 인라인하지 않습니다.)
+## 작업을 시작할 때
 
-## Project Overview
-
-**UMC Desk** — SwiftUI + macOS 26.0+
-
-- **목적**: UMC 활동과 운영 업무를 데스크톱에서 지원하는 macOS 앱
-- **주요 모듈**: Auth, Home, Notice, Activity, Community, Matching, ProjectWorkspace
-- **현재 구현**: 인증 화면·폼 검증, 디자인 토큰, DI·네트워크·세션 기반. Auth API 연결과 나머지 Feature 화면은 후속 작업
-- **현재 소스 버전**: `0.0.1` (`MARKETING_VERSION`), 기본 빌드 번호 `1`
-- **확인 기준**: 2026-10-13, `UMCDesk/Project.swift`와 소스 코드
+1. SecondBrain의 [UMC Desk 문서 지도](obsidian://open?vault=SecondBrain&file=20_Notes%2Fumc%2FmacOS%2FUMC%20Desk%20GitHub%2FUMC%20Desk%20%EB%AC%B8%EC%84%9C%20%EC%A7%80%EB%8F%84.md)를 먼저 연다. 이 Mac의 보관함은
+   `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/SecondBrain/`에 있고,
+   문서 지도는 `20_Notes/umc/macOS/UMC Desk GitHub/UMC Desk 문서 지도.md`이다.
+2. 지도에서 해당 탭의 현행 설계·결정 이력, 디자인·개발 가이드를 읽고 대상 브랜치의 코드·테스트와 대조한다.
+   기능 기획·API·권한 작업은 서버 조회 가이드와 실제 서버 계약도 확인한다.
+3. 화면·컴포넌트·사용법·권한·API·기획이 달라지면 같은 작업에서 보관함의 해당 절과 색인을 갱신한다.
+   날짜와 코드 커밋·파일 또는 PR을 근거로 기록하고, 기획과 구현·검증·출시 상태를 구분한다.
+   홈·활동은 결정 이력, 공지는 구현 명세, 스레드는 기준 설계에 변경 이유와 근거를 남긴다.
+   스레드의 Figma 시안만 바뀐 경우에도 적용한다.
+4. 서버 전달 명세·기능 설계·PRD·구현 계획은 지도에서 해당 분류로 이동해 작성한다.
+   기존 문서의 제목·양식과 보관함 `CLAUDE.md`의 템플릿 규칙을 따른다.
+   보관함을 열 수 없으면 그 사실과 갱신 대상을 보고하고 [이관 시점 기록](https://github.com/UMC-PRODUCT/umc-product-macOS/tree/f10e5f059cbbb6d40ff9e6da24cdebb0175a74b6/docs)과 작업 소스를 확인한다.
 
 ## 아키텍처 한눈에
 
@@ -34,8 +35,6 @@ View ←→ ViewModel(@Observable) → UseCase(Protocol) → Repository → Data
 
 - **모듈 의존성은 Presentation → Domain ← Data**. UseCase는 Domain의 Repository Protocol에 의존하고 Data가 구현한다 (DIP).
 - **Router 설계 원칙**: AppRouter(모듈 간/딥링크) + Feature Router(내부 화면), Tab별 독립 `NavigationStack`.
-  현재 `CoreRouting`은 기반 타겟이며 Router 타입은 미구현. Auth는 `AuthViewModel`의 화면 상태로 전환한다.
-- 상세: `docs/Codex/architecture.md`
 
 ## 절대 규칙 (항상 적용)
 
@@ -62,18 +61,18 @@ View ←→ ViewModel(@Observable) → UseCase(Protocol) → Repository → Data
 9. **작업 브랜치명은 `{타입}/{이슈번호}` — 이슈를 먼저 만들고 그 번호를 쓴다.**
    타입은 이슈 템플릿과 1:1로 맞춘다: `feat` · `bug` · `design` · `refac` · `docs` · `chore`.
    (예: `docs/1203`, `feat/1195`) 설명형 브랜치명(`docs/repo-rename-links` 등) 금지.
-   - 대응 이슈가 없으면 **브랜치를 만들기 전에 이슈부터 생성**한다 (제목 접두사·라벨·Type·Priority/Effort까지 채워서 — 상세: `docs/Codex/git-workflow.md`).
+   - 대응 이슈가 없으면 **브랜치를 만들기 전에 이슈부터 생성**한다 (제목 접두사·라벨·Type·Priority/Effort까지 채워서 — 상세: 보관함의 Git Workflow 가이드).
    - **PR 제목은 `{이모지} [Type] {작업 내용} (#이슈번호)`** — 분류는 반드시 `[대괄호]`, 끝에 이슈번호.
      (예: `✨ [Feat] 명함 도메인 계층 — MyCard · 명함첩 · 교환 세션 UseCase (#1194)`)
      **이슈 제목 형식(`📄 Docs: …` — 콜론)을 PR 제목에 쓰지 않는다.** `[Docs]:`처럼 대괄호 뒤 콜론도 금지.
-     (이모지·Type 매핑표: `docs/Codex/git-workflow.md`)
+     (이모지·Type 매핑표: 보관함의 Git Workflow 가이드)
    - **PR 생성 시 Assignee 와 라벨을 반드시 지정한다** — `gh pr create` 에 `--assignee "@me"` 와
      `[Type]` 대응 라벨(`--label ":page_facing_up: Docs"` 등)을 같이 넘긴다. 나중에 붙이지 않는다.
      (라벨명은 `gh label list` 출력과 정확히 일치해야 하며, 누락 시 `gh pr edit <번호> --add-assignee --add-label` 로 보정)
    - **PR 본문은 `.github/pull_request_template.md` 섹션 구조를 그대로 따른다.**
      임의 목차(`## 무엇을`·`## 검증` 등) 금지. `Closes #이슈번호`는 `## 🔗 관련 이슈` 섹션에 넣는다.
      ⚠️ `gh pr create --body "..."`는 템플릿을 불러오지 않는다 — 템플릿을 복사해 채운 뒤
-     `--body-file`로 넘길 것. (섹션 표·예시: `docs/Codex/git-workflow.md` "PR 본문 형식")
+     `--body-file`로 넘길 것. (섹션 표·예시: 보관함의 Git Workflow 가이드 "PR 본문 형식")
    - 이미 푸시한 브랜치명을 고쳐야 하면 GitHub 브랜치 rename API는 **열려 있던 PR을 닫아버리므로**, rename 후 새 PR을 만들고 닫힌 PR에 후속 PR 번호를 코멘트로 남긴다.
    - 배포 브랜치는 예외: `testFlight/{번호}` · `release/{번호}` ·
      `prerelease/{앱버전}/{빌드번호}` (배포 번호이며 이슈번호 아님).
@@ -102,14 +101,14 @@ View ←→ ViewModel(@Observable) → UseCase(Protocol) → Repository → Data
     `frame`·정렬·스크롤 API를 함께 사용한다. 기본 API로 표현하기 어려운 배치에만
     `Layout` 프로토콜의 제안 크기와 하위 뷰 배치를 사용한다. 측정값을
     `State`·`Binding`·`PreferenceKey` 등으로 전달한 뒤 다시 프레임에 반영하는 우회도 금지한다.
-    지원 컨테이너와 예시는 [디자인 시스템 가이드](docs/Codex/design-system.md#창-크기에-맞춘-레이아웃)를 따른다.
+    지원 컨테이너와 예시는 [디자인 시스템 가이드](obsidian://open?vault=SecondBrain&file=20_Notes%2Fumc%2FmacOS%2FUMC%20Desk%20GitHub%2F%EC%A0%80%EC%9E%A5%EC%86%8C%2Fdocs%2FCodex%2Fdesign-system.md)를 따른다.
 
-13. **공지 탭을 개선할 때는 같은 PR에서 [공지 탭 구현 명세](docs/specs/공지_공지%20탭_구현명세.md)도 갱신한다.**
+13. **공지 탭을 개선할 때는 같은 작업에서 보관함의 [공지 탭 구현 명세](obsidian://open?vault=SecondBrain&file=20_Notes%2Fumc%2FmacOS%2FUMC%20Desk%20GitHub%2F%EC%A0%80%EC%9E%A5%EC%86%8C%2Fdocs%2Fspecs%2F%EA%B3%B5%EC%A7%80_%EA%B3%B5%EC%A7%80%20%ED%83%AD_%EA%B5%AC%ED%98%84%EB%AA%85%EC%84%B8.md)도 갱신한다.**
     화면·문구·조작 흐름·목록 필터·권한·API 계약 중 바뀐 내용을 해당 절에 반영한다.
     공통 모듈을 수정해 공지 탭 동작이 달라지는 경우에도 적용한다.
 14. **우측 상단 도구 버튼과 패널은 사용자가 직접 변경을 지시할 때만 수정한다.**
     실데이터·데이터 미리보기와 매칭 현황 별도 창 모두에 적용한다. 변경 범위와 원본은
-    [우측 상단 도구 버튼과 패널](docs/Codex/design-system.md#우측-상단-도구-버튼과-패널)을 따른다.
+    [우측 상단 도구 버튼과 패널](obsidian://open?vault=SecondBrain&file=20_Notes%2Fumc%2FmacOS%2FUMC%20Desk%20GitHub%2F%EC%A0%80%EC%9E%A5%EC%86%8C%2Fdocs%2FCodex%2Fdesign-system.md)을 따른다.
 
 ## 코딩 스타일 (요약)
 
@@ -120,16 +119,13 @@ View ←→ ViewModel(@Observable) → UseCase(Protocol) → Repository → Data
 - 작성자 표기는 `euijjang97` 로 통일 — 소스 파일 헤더는 `//  Created by euijjang97 on {날짜}.`,
   스크립트(`.sh`/`.py`/`Makefile`/워크플로 `.yml`)는 같은 블록을 `#` 주석으로,
   문서(`.md`)·위키의 작성자 필드는 `제옹(euijjang97)`
-- 상세 + 안티패턴 예시: `docs/Codex/coding-style.md`
 
 ## 에러 처리 (요약)
 
 - **Loadable** (`.idle/.loading/.loaded/.failed`): 화면 내 인라인 상태 (리스트 로딩, 도메인 에러, 검증 실패)
 - **ErrorHandler 설계 원칙**: 흐름 중단형 전역 Alert (세션 만료, 권한, 네트워크 오류)
 - **AlertPrompt 설계 원칙**: 확인/취소 다이얼로그 (파괴적 작업, 분기점) — `.alertPrompt(item:)`
-- 현재 구현된 공통 타입은 `Loadable<Value>.failed(any Error)`와 네트워크·Repository 에러다.
-  `ErrorHandler`·`AlertPrompt`·`.alertPrompt(item:)`는 아직 없으므로 후속 구현 없이 호출하지 않는다.
-- 상세: `docs/Codex/architecture.md`
+- 공통 에러 타입과 표시 API는 작업 브랜치에서 정의와 호출부를 확인한다.
 
 ## 빌드 명령 (요약)
 
@@ -145,56 +141,13 @@ make doctor     # 환경 진단
 ```
 
 - Tuist 버전은 `UMCDesk/mise.toml` (`4.208.0`) 로 고정
-- 상세: `docs/Codex/build-and-modules.md`, `UMCDesk/MAKEFILE_GUIDE.md`
 
-## 상세 레퍼런스 (필요 시 Read)
+## 참고 문서
 
-프로젝트 규약 — 해당 작업을 할 때 먼저 열어본다:
-
-| 주제 | 문서 | 언제 읽나 |
-|------|------|----------|
-| 빌드 & Tuist 모듈 구조 | `docs/Codex/build-and-modules.md` | 모듈 추가, 빌드 설정, 의존성 |
-| 아키텍처 / Observation / 에러 | `docs/Codex/architecture.md` | ViewModel·UseCase·에러 처리 작업 |
-| Network Router (Moya) | `docs/Codex/network-router.md` | API 엔드포인트/DTO 추가 |
-| Response DTO 디코딩 | `docs/Codex/response-dto-decoding.md` | Response DTO 작성/수정 |
-| 디자인 시스템 & 성능 | `docs/Codex/design-system.md` | UI/토큰/Glass/렌더링 최적화 |
-| 활동 탭 | [활동 탭 결정 이력](docs/specs/활동_활동%20탭%20결정%20이력_설계.md) | 활동 작업을 시작할 때 먼저 읽고, 동작·권한 정책·시안이 바뀌면 같은 PR에서 결정 이유와 근거를 갱신한다. |
-| 홈 탭 | [홈 탭 결정 이력](docs/specs/홈_홈%20탭%20결정%20이력_설계.md) | 홈 작업 전에 먼저 읽고, 화면·탐색·기록이 달라지면 같은 PR에서 이유와 검증 근거를 갱신한다. |
-| 도구 패널과 텍스트 필드 | [패널](docs/Codex/tool-panels.md) · [입력](docs/Codex/text-fields.md) | 탭별 명령·빈 상태·검색·폼·포커스 변경 |
-| 홈 아케이드 | [첫 부두 구역 설계 원본](docs/Codex/dock-action-game.md) | 부두 한 판의 규칙, Mac 입력·성능 검수, 세 게임의 공통 완료 기준 |
-| 코딩 스타일 & 네이밍 | `docs/Codex/coding-style.md` | 네이밍 판단이 필요할 때 |
-| Git Workflow | `docs/Codex/git-workflow.md` | 브랜치/커밋/PR/이슈(템플릿·Type·Priority)/배포 |
-| PR 리뷰 규칙 & 체크리스트 | `docs/Codex/pr-review.md` | PR 리뷰 작성 시 |
-| 서버 레포 참고 가이드 | `docs/Codex/server-repo.md` | **API 스펙·권한 규칙·에러 코드 확인, 기능 기획 전 서버 현황 파악** |
-
-Apple 프레임워크 API — 신규 Apple API를 다룰 때:
-
-| 모음 | 인덱스 | 언제 읽나 |
-|------|--------|----------|
-| Apple 프레임워크 가이드(20종) | `docs/Codex/apple-frameworks/INDEX.md` | `glassEffect`·`GlassEffectContainer`(Liquid Glass) · 툴바 신규 API · `AttributedString`/리치 텍스트 · FoundationModels(온디바이스 LLM) · SwiftData 상속 · `@MainActor`/actor/async 동시성 · Swift Charts 3D · WebKit·AlarmKit·MapKit·StoreKit 연동 |
-| Apple 스킬팩(9종 · reference 79종, Apple 원문) | `docs/Codex/apple-frameworks/INDEX.md` §3 | **SwiftUI·App Intents 코드를 새로 쓰거나 리뷰할 때.** `@Observable`/`@State`/`@Binding` 소유권 · `@Environment`/`@Entry` 무효화 경고 · `ForEach`/`List` identity(`id: \.self` 안티패턴) · soft-deprecated API 확인(`NavigationView`, 구 `onChange`) · 조건부 `.if` 모디파이어 · 뷰 분해/init 비용 · `Animatable` · App Intents 스키마/`AppEnum` · UIKit 현대화 · Xcode 보안 빌드 설정 |
-
-기획·설계 문서 — **이 레포 `docs/` 안에서 관리한다**:
-
-| 대상 | 위치 | 언제 참고하나 |
-|------|------|--------------|
-| 서버 전달용 명세 | `docs/server/` | 서버팀에 넘길 API·푸시 명세를 읽거나 **새로 쓸 때** |
-| 기능 설계 스펙 · PRD | `docs/specs/` | 기능 설계·요구사항 정의를 읽거나 **새로 쓸 때** |
-| macOS 스레드 | [스레드 기준 문서](<docs/specs/스레드_macOS 스레드 기준_설계.md>) | 스레드 기획·디자인·구현·리뷰를 시작할 때 먼저 읽는다. |
-| 구현 계획 | `docs/plans/` | 구현 순서·작업 분해를 읽거나 **새로 쓸 때** |
-
-- 스레드 동작·Figma 시안·권한·서버 계약 또는 설계와 실제 구현의 차이가 바뀌면,
-  같은 변경 PR에서 스레드 기준 문서의 해당 항목에 변경 내용과 근거 링크, 확인일을 기록한다.
-  Figma 시안만 바뀐 경우에도 문서를 갱신한다.
-- 파일명: `{기능}_{제목}_{종류}.md` — 밑줄 3분할. (예: `푸시_푸시 딥링크_서버명세.md`)
-  맨 앞 기능 이름으로 정렬되므로 같은 기능의 문서가 한자리에 모인다.
-  종류는 `설계` · `PRD` · `구현계획` · `설계리뷰` · `서버명세` · `서버갭`.
-  **작성일은 파일명에 넣지 않는다** — 문서 본문 상단 `작성일:` 줄에 적는다.
-  고유명사·API 이름(`macOS`, `Command API`, `NavigationTitle`)은 원문 표기를 유지한다.
-- **`docs/` 를 `.gitignore` 에 넣지 않는다** — 기획 문서가 버전 관리 밖으로 빠지는 사고를 막는
-  유일한 안전장치다. `.gitignore` 에 `docs` 패턴을 추가하려 할 때는 반드시 예외 규칙을 함께 둔다.
-- 기획 문서도 코드와 같은 흐름을 탄다 — 이슈(`docs/{번호}`) → 브랜치 → PR. 직접 main 에 푸시하지 않는다.
-- 코드 레벨 규약(아키텍처·코딩 스타일·빌드)은 `docs/Codex/` 에 있다 — 기획 문서와 섞지 않는다.
+문서 지도의 개발 규약에서 빌드·아키텍처·네트워크·DTO·코딩 스타일·Git·PR 리뷰 지침을 찾는다.
+UI 작업은 디자인 시스템, 도구 패널, 입력 가이드와 Apple 프레임워크 인덱스를 확인한다.
+SwiftUI·App Intents 코드를 작성하거나 리뷰할 때는 해당 Apple 스킬팩도 읽는다.
+홈 아케이드는 첫 부두 설계와 게임별 검수 기준을 확인한다.
 
 백엔드(서버) — **기능을 기획하거나 API를 붙이기 전에 먼저 연다**:
 
@@ -202,7 +155,7 @@ Apple 프레임워크 API — 신규 Apple API를 다룰 때:
 |------|------|--------------|
 | 서버 레포 | https://github.com/UMC-PRODUCT/umc-product-server | 기능 기획 단계의 서버 현황 파악, API 엔드포인트·요청/응답 스펙 확인, 권한 규칙 확인, 에러 코드 조회, macOS DTO와 실제 응답이 어긋날 때 원인 추적 |
 
-**상세 내비게이션은 `docs/Codex/server-repo.md`** — 도메인 패키지 매핑, 조회 명령어,
+**상세 내비게이션은 보관함의 서버 레포 참고 가이드** — 도메인 패키지 매핑, 조회 명령어,
 확인된 경로·권한 규약이 정리돼 있다. 서버 관련 작업을 시작할 때 그 파일을 먼저 읽는다.
 
 - 조회 수단: `gh` CLI(`gh api "repos/UMC-PRODUCT/umc-product-server/contents/{경로}" --jq '.content' | base64 -d`).
@@ -211,7 +164,7 @@ Apple 프레임워크 API — 신규 Apple API를 다룰 때:
 - **스펙 추측 금지** — 필드명·타입·nullable 여부는 서버의 컨트롤러/DTO 실제 코드로 확인한 뒤
   macOS Response DTO에 반영한다(절대 규칙 #2·#3과 함께 적용).
 - **권한 규칙도 추측하지 않는다** — "이 역할이면 다 되겠지"로 화면을 분기하지 말고
-  `docs/guides/프로젝트_권한_정책.md` 와 서버가 제공하는 capability API를 확인한다.
+  서버 저장소의 `docs/guides/프로젝트_권한_정책.md` 와 서버가 제공하는 capability API를 확인한다.
   기획 문서에 권한 서술을 쓸 때도 같은 기준을 적용한다.
 
 ## 다른 팀과의 협업 — 담당자 확인 후 사용자에게 보고
@@ -223,7 +176,7 @@ Apple 프레임워크 API — 신규 Apple API를 다룰 때:
 - **플랫폼 팀 관련 작업은 [공통 엔진 도메인 책임 범위 가이드](https://app.notion.com/p/makeus-challenge/3f2b57f4596b806f9532f2e82f73f15c?source=copy_link)도 함께 참고한다.**
   handbook에서 팀 DRI·조직 역할을, 엔진 가이드에서 알림·채팅·Form·인증인가의 상세 책임 경계와
   문제별 우선 확인 담당을 확인한다. Platform은 공통 처리 엔진을, 목적팀은 제품별 사용 정책을 맡는다.
-  Notion에 접근할 수 없으면 [저장된 복사본](docs/Codex/platform-domain-ownership.md)을 읽는다.
+  Notion에 접근할 수 없으면 [저장된 복사본](obsidian://open?vault=SecondBrain&file=20_Notes%2Fumc%2FmacOS%2FUMC%20Desk%20GitHub%2F%EC%A0%80%EC%9E%A5%EC%86%8C%2Fdocs%2FCodex%2Fplatform-domain-ownership.md)을 읽는다.
   복사본은 2026-10-10 사용자 제공 본문 기준이며, 최신본을 확인하지 못했으면 그 사실을 명시한다.
   책임 범위를 현재 구현·출시 상태로 해석하지 않는다. API 계약·제공 여부는 실제 서버 코드로 확인하고,
   확인되지 않은 작업 상태·담당자·일정은 추측하지 않는다.
