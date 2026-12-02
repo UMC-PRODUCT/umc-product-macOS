@@ -117,6 +117,28 @@ struct DeskPanelHeader<Actions: View>: View {
     }
 }
 
+struct DeskControlBackdrop: ViewModifier {
+    let paper: DeskPaper
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = Capsule()
+        if reduceTransparency || contrast == .increased {
+            content.background {
+                shape.fill(paper.panel)
+                    .overlay {
+                        shape.strokeBorder(paper.ink.opacity(contrast == .increased ? 0.72 : 0.32))
+                    }
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        } else {
+            content.glassEffect(.regular, in: shape)
+        }
+    }
+}
+
 struct DeskButtonStyle: ButtonStyle {
     enum Surface {
         case action, icon, day, row, card
@@ -134,22 +156,26 @@ struct DeskButtonStyle: ButtonStyle {
 
     let paper: DeskPaper
     let surface: Surface
+    var hasControlBackdrop = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Feedback(configuration: configuration, paper: paper, surface: surface)
+        Feedback(configuration: configuration, paper: paper, surface: surface,
+                 hasControlBackdrop: hasControlBackdrop)
     }
 
     private struct Feedback: View {
         let configuration: Configuration
         let paper: DeskPaper
         let surface: Surface
+        let hasControlBackdrop: Bool
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.isEnabled) private var enabled
         @Environment(\.isFocused) private var focused
         @State private var hovered = false
 
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: surface.radius)
+            let radius = hasControlBackdrop ? DeskInteraction.controlHeight / 2 : surface.radius
+            let shape = RoundedRectangle(cornerRadius: radius)
             label
                 .overlay {
                     shape.fill(paper.ink.opacity(backgroundOpacity))
@@ -182,7 +208,7 @@ struct DeskButtonStyle: ButtonStyle {
         }
 
         private var backgroundOpacity: Double {
-            let rest = surface.isControl ? 0.09 : 0
+            let rest = surface.isControl && !hasControlBackdrop ? 0.09 : 0
             guard enabled else { return rest }
             if configuration.isPressed { return rest + 0.13 }
             if hovered { return rest + 0.07 }

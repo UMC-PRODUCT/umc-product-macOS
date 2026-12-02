@@ -69,6 +69,20 @@ struct HomeDashboardTests {
         #expect(model.agenda.map(\.id) == [current.id])
     }
 
+    @Test func notificationPreviewUsesTheFirstMeaningfulBodyLine() {
+        let title = "프로젝트  공유회 안내"
+        #expect(HomeNotificationOverview.bodyPreview(title: title, body: " \n\t ") == nil)
+        #expect(HomeNotificationOverview.bodyPreview(
+            title: title, body: " 프로젝트\r\n 공유회 안내  "
+        ) == nil)
+        #expect(HomeNotificationOverview.bodyPreview(
+            title: title, body: "\n프로젝트 공유회 안내\r\n\t장소는   세미나실입니다.\n진행 순서"
+        ) == "장소는 세미나실입니다.")
+        #expect(HomeNotificationOverview.bodyPreview(
+            title: title, body: "\n\t첫 줄입니다.  \n두 번째 줄입니다."
+        ) == "첫 줄입니다.")
+    }
+
     @Test func paginationKeepsLoadedItemsOnFailureAndRetriesTheSameCursor() async {
         let newer = notification("new", date(3, 1, 13))
         let older = notification("old", date(3, 1, 12))

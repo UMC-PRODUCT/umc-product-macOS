@@ -46,13 +46,16 @@ struct HomeCalendarPanel: View {
     private var monthControls: some View {
         HStack(spacing: UMCSpacing.value4) {
             Button("오늘") { model.select(.now) }
-                .buttonStyle(DeskButtonStyle(paper: paper, surface: .action))
+                .buttonStyle(
+                    DeskButtonStyle(paper: paper, surface: .action, hasControlBackdrop: true)
+                )
                 .accessibilityIdentifier("home.calendar.today")
             monthButton("이전 달", icon: "chevron.backward", offset: -1,
                         identifier: "home.calendar.previous")
             monthButton("다음 달", icon: "chevron.forward", offset: 1,
                         identifier: "home.calendar.next")
         }
+        .modifier(DeskControlBackdrop(paper: paper))
     }
 
     private func monthButton(
@@ -64,7 +67,7 @@ struct HomeCalendarPanel: View {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .medium))
         }
-        .buttonStyle(DeskButtonStyle(paper: paper, surface: .icon))
+        .buttonStyle(DeskButtonStyle(paper: paper, surface: .icon, hasControlBackdrop: true))
         .accessibilityLabel(title)
         .help(Text(title))
         .accessibilityIdentifier(identifier)

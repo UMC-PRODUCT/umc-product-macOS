@@ -33,7 +33,10 @@ struct HomeNotificationOverview: View {
                             archive = ArchiveSelection(notificationID: item.id)
                         } label: {
                             HStack(spacing: UMCSpacing.value12) {
-                                NotificationHeading(item: item, paper: paper)
+                                NotificationHeading(
+                                    item: item, paper: paper,
+                                    preview: Self.bodyPreview(title: item.title, body: item.body)
+                                )
                                 Spacer(minLength: 0)
                                 Image(systemName: "chevron.forward")
                                     .font(.system(size: 10, weight: .semibold))
@@ -67,9 +70,21 @@ struct HomeNotificationOverview: View {
         .accessibilityIdentifier("home.notifications")
     }
 
+    static func bodyPreview(title: String, body: String) -> String? {
+        func normalized(_ text: some StringProtocol) -> String {
+            text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let title = normalized(title)
+        guard normalized(body) != title else { return nil }
+        return body.split(whereSeparator: \.isNewline).lazy
+            .map { normalized($0) }
+            .first { !$0.isEmpty && $0 != title }
+    }
+
     private var archiveButton: some View {
         Button("전체 보기") { archive = ArchiveSelection() }
-            .buttonStyle(DeskButtonStyle(paper: paper, surface: .action))
+            .buttonStyle(DeskButtonStyle(paper: paper, surface: .action, hasControlBackdrop: true))
+            .modifier(DeskControlBackdrop(paper: paper))
             .accessibilityIdentifier("home.notifications.open")
             .accessibilityHint("알림 보관함 열기")
     }
@@ -191,6 +206,7 @@ private struct HomeNotificationArchive: View {
 private struct NotificationHeading: View {
     let item: HomeNotification
     let paper: DeskPaper
+    var preview: String? = nil
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -199,6 +215,12 @@ private struct NotificationHeading: View {
                 .umcTypography(.headlineBold)
                 .foregroundStyle(paper.ink)
                 .fixedSize(horizontal: false, vertical: true)
+            if let preview {
+                Text(preview)
+                    .umcTypography(.headlineRegular)
+                    .foregroundStyle(paper.muted)
+                    .lineLimit(1)
+            }
             Text(item.createdAt, format: .dateTime.month().day().hour().minute().locale(locale))
                 .umcTypography(.calloutRegular)
                 .foregroundStyle(paper.muted)
