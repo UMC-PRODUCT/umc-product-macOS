@@ -10,6 +10,8 @@ struct DockRecords: Codable, Equatable {
     var best = 0
     var total = 0
     var recent: [Int] = []
+
+    var hasScores: Bool { !recent.isEmpty || best > 0 || total > 0 }
 }
 
 struct DockRecordStore: Equatable {

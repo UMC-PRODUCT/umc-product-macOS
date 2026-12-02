@@ -49,3 +49,23 @@ import Testing
     }
     #expect(live.persistentDomain(forName: suite)?.isEmpty ?? true)
 }
+
+@MainActor
+@Test func completedZeroPointRoundsAndLegacyScoresCountAsRecords() throws {
+    let suite = "test.home.dock." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = DockRecordStore(defaults: defaults, memberID: "101")
+
+    #expect(!store.load().hasScores)
+    #expect(store.record(0).hasScores)
+    #expect(store.load().recent == [0])
+
+    let legacy = Data("""
+        {"best":{"postmarkDock":50},"totals":{"postmarkDock":150},"recent":[]}
+        """.utf8)
+    defaults.set(legacy, forKey: "home.games.records.102")
+    let migrated = DockRecordStore(defaults: defaults, memberID: "102").load()
+    #expect(migrated == DockRecords(best: 50, total: 150))
+    #expect(migrated.hasScores)
+}

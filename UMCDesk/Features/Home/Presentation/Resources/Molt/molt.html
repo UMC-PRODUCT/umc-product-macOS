@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file:">
+    <title>MOLT · 허물숲</title>
+    <link rel="stylesheet" href="molt.css">
+    <script defer src="molt-engine.js"></script>
+    <script defer src="molt-fx-rows.js"></script>
+    <script defer src="molt-fx-director.js"></script>
+    <script defer src="molt-fx-skills.js"></script>
+    <script defer src="molt-fx-atmosphere.js"></script>
+    <script defer src="molt-audio-samples.js"></script>
+    <script defer src="molt-audio.js"></script>
+    <script defer src="molt-evolution.js"></script>
+    <script defer src="molt-view.js"></script>
+</head>
+<body>
+    <main>
+        <header class="masthead">
+            <div class="molt-identity">
+                <i class="molt-mark" aria-hidden="true"></i>
+                <span class="wordmark">MOLT</span>
+                <span class="region">허물숲 <span aria-hidden="true">·</span> <span id="runMode">둥지 추적</span></span>
+            </div>
+            <div id="headsUp" class="hud" role="group" aria-label="원정 현황" hidden>
+                <div class="vitals health">
+                    <div><span>체력</span><strong id="healthText"></strong></div>
+                    <progress id="health" aria-label="체력" max="100"></progress>
+                </div>
+                <div class="vitals experience">
+                    <div><span id="experienceLabel">원정 경험치</span><strong id="experienceText"></strong></div>
+                    <progress id="experience" aria-label="원정 경험치" max="1"></progress>
+                    <div class="augment-summary">
+                        <span id="augmentCount"></span>
+                        <strong id="evolutionStage" role="status"></strong>
+                    </div>
+                </div>
+                <div class="expedition-stats">
+                    <div class="expedition-clock"><span>경과 시간</span><strong id="clock">00:00</strong></div>
+                    <div class="tally"><span>처치</span><strong id="kills">0</strong></div>
+                </div>
+            </div>
+            <div class="masthead-tools" role="group" aria-label="원정 조작">
+                <button id="sound" type="button" aria-label="음향" aria-pressed="true"
+                    title="음향 끄기" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M3 9h4l5-4v14l-5-4H3z"/>
+                        <path class="sound-waves" d="M15 9a4 4 0 0 1 0 6m2.5-8.5a7.5 7.5 0 0 1 0 11"/>
+                        <path class="sound-cross" d="m16 10 4 4m0-4-4 4"/>
+                    </svg>
+                </button>
+                <button id="pause" type="button" aria-label="일시정지" aria-keyshortcuts="Escape"
+                    title="일시정지 (Esc)" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="7" y="5" width="3" height="14" rx=".75"/>
+                        <rect x="14" y="5" width="3" height="14" rx=".75"/>
+                    </svg>
+                </button>
+                <button id="mastheadHome" type="button" aria-label="홈으로" title="홈으로" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="m3 11 9-7 9 7m-2-1.5V20H5V9.5m5 10.5v-6h4v6"/>
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <section id="setup" aria-labelledby="setupTitle">
+            <div class="cover">
+                <img src="molt-cover.webp" alt="">
+                <div class="cover-copy">
+                    <h1 id="setupTitle">허물숲</h1>
+                    <p>숲길을 따라 유리날개사마귀의 둥지를 찾아가세요.</p>
+                    <p class="expedition-terms">둥지 추적 <span aria-hidden="true">·</span> 약 4~5분</p>
+                </div>
+            </div>
+            <form id="loadout" aria-labelledby="loadoutTitle">
+                <h2 id="loadoutTitle">출격 준비</h2>
+                <div class="loadout">
+                    <button class="slot" id="leadPicker" type="button" aria-haspopup="dialog"
+                        aria-controls="jobPicker" aria-labelledby="leadLabel leadName"
+                        aria-describedby="leadNote">
+                        <span class="portrait">
+                            <canvas id="leadPortrait" width="52" height="48" aria-hidden="true"></canvas>
+                        </span>
+                        <span class="slot-copy">
+                            <span class="slot-role" id="leadLabel">주 직업</span>
+                            <strong class="slot-name" id="leadName"></strong>
+                            <span class="slot-note" id="leadNote"></span>
+                        </span>
+                    </button>
+                    <button class="slot" id="aidPicker" type="button" aria-haspopup="dialog"
+                        aria-controls="jobPicker" aria-labelledby="aidLabel aidName"
+                        aria-describedby="aidNote">
+                        <span class="portrait">
+                            <canvas id="aidPortrait" width="52" height="48" aria-hidden="true"></canvas>
+                            <span class="empty-portrait" id="noAid" aria-hidden="true"></span>
+                        </span>
+                        <span class="slot-copy">
+                            <span class="slot-role" id="aidLabel">보조 직업</span>
+                            <strong class="slot-name" id="aidName"></strong>
+                            <span class="slot-note" id="aidNote"></span>
+                        </span>
+                    </button>
+                    <select id="lead" hidden></select>
+                    <select id="aid" hidden></select>
+                </div>
+                <section class="techniques" aria-labelledby="techniqueTitle">
+                    <h3 id="techniqueTitle">주 직업 기술</h3>
+                    <ul id="techniqueList" role="list"></ul>
+                </section>
+                <div class="form-actions">
+                    <div class="difficulty">
+                        <span id="difficultyLabel">난이도</span>
+                        <div class="difficulty-options" role="radiogroup" aria-labelledby="difficultyLabel">
+                            <label><input type="radio" name="expedition-difficulty" value="easy"><span>쉬움</span></label>
+                            <label><input type="radio" name="expedition-difficulty" value="normal" checked><span>보통</span></label>
+                            <label><input type="radio" name="expedition-difficulty" value="hard"><span>어려움</span></label>
+                        </div>
+                        <select id="difficulty" name="difficulty" hidden>
+                            <option value="easy">쉬움</option>
+                            <option value="normal" selected>보통</option>
+                            <option value="hard">어려움</option>
+                        </select>
+                    </div>
+                    <button id="swap" type="button"><span aria-hidden="true">⇄</span> 직업 교환</button>
+                    <button id="depart" class="primary" type="submit">원정 시작 <span aria-hidden="true">→</span></button>
+                </div>
+                <p id="error" role="alert" hidden></p>
+            </form>
+        </section>
+
+        <dialog id="jobPicker" aria-labelledby="jobPickerTitle" aria-describedby="jobPickerHint">
+            <header class="job-picker-header">
+                <div>
+                    <h2 id="jobPickerTitle"></h2>
+                    <p id="jobPickerHint">같은 직업은 한 슬롯에만 장착할 수 있습니다.</p>
+                </div>
+                <button id="jobPickerCancel" type="button">취소</button>
+            </header>
+            <div id="jobRoster" role="listbox" aria-labelledby="jobPickerTitle"></div>
+        </dialog>
+
+        <section id="expedition" aria-label="허물숲 전투" hidden>
+            <div class="scene">
+                <canvas id="arena" width="480" height="270" tabindex="0"
+                    aria-label="허물숲 전투 화면"
+                    aria-describedby="zoneName routeStage objective keys"></canvas>
+                <div class="scene-overlays">
+                    <div id="bossHealth" hidden>
+                        <div><span>유리날개사마귀</span><span id="bossPhase"></span></div>
+                        <progress id="bossProgress" aria-label="유리날개사마귀 체력" max="100"></progress>
+                    </div>
+                    <div id="augmentDock">
+                        <button id="augmentToggle" type="button" aria-expanded="false"
+                            aria-controls="augmentPanel" aria-keyshortcuts="G" hidden>
+                            증강 <strong id="pendingAugmentCount"></strong><kbd aria-hidden="true">G</kbd>
+                        </button>
+                        <section id="augmentPanel" aria-label="허물 증강 선택" hidden>
+                            <p id="evolutionPreview"></p>
+                            <div id="cards"></div>
+                        </section>
+                    </div>
+                </div>
+                <div id="augmentStatus" role="status"></div>
+            </div>
+            <div id="expeditionRoute" class="route" aria-label="원정 경로" role="group">
+                <div class="route-location">
+                    <span id="zoneName">허물숲 입구</span>
+                    <span id="routeStage"></span>
+                    <div class="route-lane" aria-hidden="true">
+                        <span></span><span></span><span></span><span></span>
+                    </div>
+                </div>
+                <div class="route-objective">
+                    <span class="route-label" aria-hidden="true">목표</span>
+                    <strong id="objective" role="status"></strong>
+                </div>
+                <canvas id="routeMotif" width="58" height="26" aria-hidden="true"></canvas>
+                <span id="routeReward" role="status" hidden></span>
+            </div>
+            <div id="controlPanel">
+                <div class="controls">
+                    <div id="techniqueControls" class="abilities" role="group" aria-label="주 직업 기술"></div>
+                    <div class="control-support">
+                        <div class="control-keys">
+                            <div class="movement" role="group" aria-label="이동">
+                                <button data-input="left" type="button" aria-label="왼쪽 이동" aria-keyshortcuts="ArrowLeft">←</button>
+                                <button data-input="up" type="button" aria-label="위로 이동" aria-keyshortcuts="ArrowUp">↑</button>
+                                <button data-input="down" type="button" aria-label="아래로 이동" aria-keyshortcuts="ArrowDown">↓</button>
+                                <button data-input="right" type="button" aria-label="오른쪽 이동" aria-keyshortcuts="ArrowRight">→</button>
+                            </div>
+                            <div class="utilities" role="group" aria-label="기본기와 회피, 보조기">
+                                <button data-input="attack" type="button" aria-keyshortcuts="F J"><kbd>F</kbd><span>기본기</span><small aria-hidden="true"></small></button>
+                                <button data-input="dodge" type="button" aria-keyshortcuts="Space"><kbd>Space</kbd><span>회피</span><small aria-hidden="true"></small></button>
+                                <button data-input="aid" type="button" aria-keyshortcuts="L"><kbd>L</kbd><span id="aidControl">보조기</span><small aria-hidden="true"></small></button>
+                            </div>
+                        </div>
+                        <p id="keys" class="hint">F 또는 마우스 왼쪽 버튼 길게 · 연속 기본 공격</p>
+                    </div>
+                </div>
+            </div>
+            <dialog id="overlay" aria-labelledby="overlayTitle" aria-describedby="overlayText">
+                <header class="overlay-heading">
+                    <h2 id="overlayTitle" tabindex="-1"></h2>
+                    <p id="overlayText"></p>
+                </header>
+                <dl class="overlay-stats">
+                    <div><dt>경과 시간</dt><dd id="overlayTime"></dd></div>
+                    <div><dt>처치 수</dt><dd id="overlayKills"></dd></div>
+                    <div><dt>난이도</dt><dd id="overlayDifficulty"></dd></div>
+                </dl>
+                <section id="acquiredAugments" aria-labelledby="acquiredTitle" hidden>
+                    <h3 id="acquiredTitle">획득한 증강</h3>
+                    <ul id="augmentRanks" role="list"></ul>
+                </section>
+                <section id="acquiredRewards" aria-labelledby="rewardsTitle" hidden>
+                    <h3 id="rewardsTitle">탐색 보상</h3>
+                    <ul id="rewardList" role="list"></ul>
+                </section>
+                <div class="form-actions" id="overlayActions">
+                    <button id="home" type="button">홈으로</button>
+                    <button id="return" type="button">직업 선택</button>
+                    <button id="proceed" class="primary" type="button"></button>
+                </div>
+            </dialog>
+        </section>
+    </main>
+</body>
+</html>

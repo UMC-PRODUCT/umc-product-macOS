@@ -4,20 +4,21 @@
 //  Created by euijjang97 on 11/25/26.
 //
 
+import CoreDesignSystem
 import SwiftUI
 
-/// The first card owns the agenda. Its companions stack beside it or share the row below.
+/// The calendar and archive share a row once both panels can fit their controls.
 struct DeskCardLayout: Layout {
     enum Arrangement {
-        case columns, rows, stack
+        case columns, stack
 
         init(width: CGFloat) {
-            self = width >= 960 ? .columns : width >= 620 ? .rows : .stack
+            self = width >= 760 ? .columns : .stack
         }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = max(0, proposal.width ?? 620)
+        let width = proposal.width ?? 760
         let frames = frames(width: width, subviews: subviews)
         return CGSize(width: width, height: frames.map(\.maxY).max() ?? 0)
     }
@@ -32,43 +33,39 @@ struct DeskCardLayout: Layout {
     }
 
     private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
-        guard let first = subviews.first else { return [] }
-        let others = subviews.dropFirst()
-        func height(_ view: LayoutSubview, _ width: CGFloat) -> CGFloat {
+        let spacing = UMCSpacing.value20
+        func height(_ view: LayoutSubview, width: CGFloat) -> CGFloat {
             view.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
         }
-        guard !others.isEmpty else {
-            return [CGRect(x: 0, y: 0, width: width, height: height(first, width))]
+
+        if Arrangement(width: width) == .columns, subviews.count == 2 {
+            let calendarWidth = (width - spacing) * 0.57
+            let archiveWidth = width - spacing - calendarWidth
+            let height = max(height(subviews[0], width: calendarWidth),
+                             height(subviews[1], width: archiveWidth))
+            return [CGRect(x: 0, y: 0, width: calendarWidth, height: height),
+                    CGRect(x: calendarWidth + spacing, y: 0, width: archiveWidth, height: height)]
         }
-        switch Arrangement(width: width) {
-        case .columns:
-            let side = (width - 20) / 3
-            let main = side * 2
-            let sideHeights = others.map { height($0, side) }
-            let gaps = CGFloat(others.count - 1) * 16
-            let total = max(height(first, main), sideHeights.reduce(gaps, +))
-            var frames = [CGRect(x: 0, y: 0, width: main, height: total)]
-            var y: CGFloat = 0
-            for h in sideHeights {
-                frames.append(CGRect(x: main + 20, y: y, width: side, height: h))
-                y += h + 16
-            }
-            return frames
-        case .rows:
-            let h = height(first, width)
-            let column = (width - CGFloat(others.count - 1) * 16) / CGFloat(others.count)
-            let rowHeight = others.map { height($0, column) }.max() ?? 0
-            return [CGRect(x: 0, y: 0, width: width, height: h)] + others.indices.enumerated().map {
-                CGRect(x: CGFloat($0.offset) * (column + 16), y: h + 16,
-                       width: column, height: rowHeight)
-            }
-        case .stack:
-            var y: CGFloat = 0
-            return subviews.map { view in
-                let h = height(view, width)
-                defer { y += h + 12 }
-                return CGRect(x: 0, y: y, width: width, height: h)
-            }
+
+        var top: CGFloat = 0
+        return subviews.map { view in
+            let height = height(view, width: width)
+            defer { top += height + spacing }
+            return CGRect(x: 0, y: top, width: width, height: height)
         }
+    }
+}
+
+struct DeskPanelSurface: View {
+    let paper: DeskPaper
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let border = RoundedRectangle(cornerRadius: UMCRadius.value16)
+        border.fill(paper.panel)
+            .overlay {
+                border.strokeBorder(paper.ink.opacity(contrast == .increased ? 0.7 : 0.17))
+            }
+            .shadow(color: .black.opacity(0.07), radius: 3, y: 2)
     }
 }

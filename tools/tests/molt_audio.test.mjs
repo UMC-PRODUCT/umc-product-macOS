@@ -1,0 +1,296 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const directory = new URL('../../UMCDesk/Features/Home/Presentation/Resources/Molt/',
+    import.meta.url);
+const read = name => readFileSync(new URL(name, directory), 'utf8');
+const samples = read('molt-audio-samples.js');
+const mixer = read('molt-audio.js');
+
+test('the offline cue bank matches its Lumina render manifest', () => {
+    const manifest = JSON.parse(read('molt-lumina-audio.json'));
+    const world = {};
+    runInNewContext(samples, world);
+    assert.deepEqual(Object.keys(world.MoltAudioSamples), Object.keys(manifest.samples));
+    for (const [name, encoded] of Object.entries(world.MoltAudioSamples)) {
+        const data = Buffer.from(encoded, 'base64');
+        const signature = data.toString('latin1', 0, 4);
+        assert.ok(signature === 'fLaC' || signature === 'RIFF', name);
+        const digest = createHash('sha256').update(data).digest('hex');
+        assert.equal(digest, manifest.samples[name].sampleSHA256, name);
+        assert.ok(manifest.samples[name].qaVariants > 0, name);
+    }
+});
+
+const globalCues = [
+    'forest', 'dodge', 'hit', 'hurt', 'block', 'wing', 'cleave', 'bossArrival',
+    'upgrade', 'confirm', 'won', 'lost',
+];
+const attackStages = [
+    'job:해머 전사:attack-windup', 'job:궁수:attack-windup', 'job:포격수:attack-impact',
+];
+const jobs = [
+    '검사', '암살자', '창술사', '격투가', '해머 전사', '거너', '궁수', '포격수',
+    '원소술사', '비전술사', '성기사', '사령술사', '드루이드', '연금술사', '엔지니어',
+    '낫술사', '채찍술사', '원반 사냥꾼', '변신술사',
+];
+const slots = ['attack', 'q', 'w', 'e', 'r'];
+const cue = (job, slot) => `job:${job}:${slot}`;
+const requiredCues = [
+    ...globalCues,
+    ...jobs.flatMap(job => [...slots, 'r-windup'].map(slot => cue(job, slot))),
+    ...attackStages,
+    'job:원소술사:aid',
+];
+
+test('the authored bank covers every playable cue', () => {
+    const world = {};
+    runInNewContext(samples, world);
+    for (const name of requiredCues) assert.ok(world.MoltAudioSamples[name], name);
+});
+
+const engine = read('molt-engine.js');
+const decodeTurn = () => new Promise(resolve => setImmediate(resolve));
+
+function setup({ waitToDecode = false, suspended = false } = {}) {
+    const starts = [];
+    const decodes = [];
+    const inFlight = [];
+    let audioContext;
+    let resumeContext;
+    class AudioContext {
+        constructor() {
+            audioContext = this;
+            this.state = suspended ? 'suspended' : 'running';
+            this.currentTime = 0;
+        }
+        async decodeAudioData(bytes) {
+            const name = requiredCues[new Uint8Array(bytes)[0]];
+            decodes.push(name);
+            if (waitToDecode) await new Promise(resolve => inFlight.push(resolve));
+            return { name, duration: 10 };
+        }
+        resume() {
+            return new Promise(resolve => {
+                resumeContext = () => {
+                    this.state = 'running';
+                    resolve();
+                };
+            });
+        }
+        createGain() {
+            return {
+                gain: { cancelScheduledValues() {}, setTargetAtTime() {} },
+                connect() {}, disconnect() {},
+            };
+        }
+        createStereoPanner() {
+            return { pan: {}, connect() {}, disconnect() {} };
+        }
+        createBufferSource() {
+            let record;
+            return {
+                playbackRate: {},
+                connect() {}, disconnect() {},
+                start(when, offset) {
+                    record = {
+                        name: this.buffer.name,
+                        time: Math.max(when ?? 0, audioContext.currentTime),
+                        offset,
+                        end: Infinity,
+                    };
+                    starts.push(record);
+                },
+                stop(when) { record.end = when ?? audioContext.currentTime; },
+            };
+        }
+    }
+
+    const bank = Object.fromEntries(requiredCues.map((name, index) =>
+        [name, Buffer.from([index]).toString('base64')]));
+    const world = {
+        AudioContext, atob, MoltAudioSamples: bank,
+        performance: { now: () => audioContext.currentTime * 1000 },
+    };
+    runInNewContext(engine, world);
+    runInNewContext(mixer, world);
+    const sound = world.MoltAudio;
+    assert.equal(audioContext, undefined);
+    assert.equal(sound.unlock(), true);
+    const game = (job, aid = null, empty = true) => {
+        sound.reset();
+        sound.setScene('combat');
+        const expedition = new world.MoltGame(job, aid);
+        if (empty) expedition.enemies = [];
+        sound.observe(expedition);
+        return expedition;
+    };
+    const advance = (expedition, frames, input = {}) => {
+        for (let frame = 0; frame < frames; frame++) {
+            audioContext.currentTime += 1 / 60;
+            expedition.update(1 / 60, input);
+            sound.observe(expedition);
+        }
+    };
+    return {
+        sound, game, advance, starts, decodes, resume: () => resumeContext(),
+        finishDecoding: async () => {
+            waitToDecode = false;
+            inFlight.splice(0).forEach(resolve => resolve());
+            await decodeTurn();
+        },
+    };
+}
+
+test('95 basic and QWER inputs play their own sounds on an empty battlefield', async () => {
+    const { game, advance, starts } = setup();
+    for (const job of jobs) {
+        for (const slot of slots) {
+            const run = game(job);
+            await decodeTurn();
+            const first = starts.length;
+            advance(run, 1, { [slot === 'q' ? 'special' : slot]: true });
+            if (slot === 'r') {
+                assert.deepEqual(starts.slice(first).map(record => record.name), [cue(job, 'r-windup')]);
+                advance(run, 17);
+                assert.equal(starts.length, first + 1, job);
+            }
+            advance(run, 50);
+            const names = starts.slice(first).map(record => record.name);
+            const expected = slot === 'r' ? [cue(job, 'r-windup'), cue(job, 'r')] :
+                [cue(job, slot)];
+            if (slot === 'attack') {
+                if (job === '해머 전사' || job === '궁수') expected.unshift(cue(job, 'attack-windup'));
+                if (job === '포격수') expected.push(cue(job, 'attack-impact'));
+            }
+            assert.deepEqual(names, expected, `${job} ${slot}`);
+            if (slot === 'r') {
+                assert.ok(Math.abs(starts[first + 1].time - starts[first].time - .3) < .00001, job);
+            }
+            if (slot === 'attack' && expected.length === 2) {
+                const delay = { '해머 전사': .21, '궁수': .14, '포격수': .32 }[job];
+                const elapsed = starts[first + 1].time - starts[first].time;
+                assert.ok(Math.abs(elapsed - delay) < 1 / 60, job);
+            }
+        }
+    }
+});
+
+test('the mixer decodes the selected job and donor without dropping the first attack', async () => {
+    const { game, advance, starts, decodes, finishDecoding, resume } =
+        setup({ suspended: true, waitToDecode: true });
+    const run = game('거너', '원소술사');
+    advance(run, 1, { attack: true, aid: true });
+    assert.deepEqual(starts, []);
+    assert.deepEqual(decodes.filter(name => name.startsWith('job:')).sort(),
+        [...slots, 'r-windup'].map(slot => cue('거너', slot)).concat('job:원소술사:aid').sort());
+    await finishDecoding();
+    assert.deepEqual(starts, []);
+    resume();
+    await decodeTurn();
+    assert.deepEqual(starts.map(record => record.name), [
+        'forest', 'job:거너:attack', 'job:원소술사:aid',
+    ]);
+});
+
+test('every support input uses its donor and never the lead', async () => {
+    const { game, advance, starts } = setup();
+    for (const aid of jobs) {
+        const run = game(aid === '검사' ? '거너' : '검사', aid);
+        await decodeTurn();
+        const first = starts.length;
+        advance(run, 1, { aid: true });
+        advance(run, 50);
+        assert.deepEqual(starts.slice(first).map(record => record.name), [
+            cue(aid, aid === '원소술사' ? 'aid' : 'q'),
+        ]);
+    }
+});
+
+test('support casting, contact and block reflect what actually happened', async () => {
+    const { game, advance, sound, starts } = setup();
+    const run = game('거너', '성기사');
+    await decodeTurn();
+    const first = starts.length;
+    advance(run, 1, { attack: true, aid: true });
+    const threat = { x: run.player.x + 30, y: run.player.y, radius: 6, hp: 500 };
+    run.hurtPlayer(18, threat);
+    sound.observe(run);
+    assert.equal(run.player.hp, 100);
+    assert.deepEqual(starts.slice(first).map(record => record.name), [
+        'job:거너:attack', 'job:성기사:q', 'block',
+    ]);
+    advance(run, 31);
+    run.enemies = [run.makeEnemy('mite', threat.x, threat.y)];
+    advance(run, 1, { attack: true });
+    assert.deepEqual(starts.slice(-2).map(record => record.name), ['job:거너:attack', 'hit']);
+});
+
+test('pending cues and active voices are cleared on silence and fresh expeditions', async () => {
+    const { game, advance, sound, starts, finishDecoding } = setup({ waitToDecode: true });
+    let run = game('검사');
+    advance(run, 1, { attack: true, r: true });
+    sound.setScene('quiet');
+    await finishDecoding();
+    assert.deepEqual(starts, []);
+    sound.setScene('combat');
+    assert.equal(starts.at(-1).name, 'forest');
+
+    run = game('거너');
+    await decodeTurn();
+    advance(run, 1, { attack: true });
+    advance(run, 20);
+    assert.equal(starts.at(-1).name, 'job:거너:attack');
+    assert.equal(starts.at(-2).offset, 0);
+    assert.equal(starts.some(record => record.name.startsWith('job:검사')), false);
+
+    sound.setScene('quiet');
+    assert.ok(starts.every(record => Number.isFinite(record.end)));
+    advance(run, 15, { attack: true });
+    sound.setScene('combat');
+    sound.observe(run);
+    assert.equal(starts.at(-1).name, 'forest');
+    assert.ok(starts.at(-1).offset > 0);
+
+    sound.setScene('dialog');
+    sound.play('upgrade');
+    await decodeTurn();
+    assert.equal(starts.at(-1).name, 'upgrade');
+});
+
+test('earning and redeeming an augment can both sound in the same combat frame', async () => {
+    const { game, sound, starts } = setup();
+    game('검사');
+    await decodeTurn();
+    sound.play('upgrade');
+    sound.play('confirm');
+    await decodeTurn();
+    assert.deepEqual(starts.slice(-2).map(record => record.name), ['upgrade', 'confirm']);
+
+    sound.play('upgrade');
+    sound.play('confirm');
+    assert.equal(starts.filter(record => record.name === 'upgrade').length, 1);
+    assert.equal(starts.filter(record => record.name === 'confirm').length, 1);
+});
+
+test('rapid repeat stays audible and concurrent foreground voices stay bounded', async () => {
+    const { game, advance, starts } = setup();
+    let run = game('거너');
+    await decodeTurn();
+    advance(run, 48, { attack: true });
+    assert.equal(starts.filter(record => record.name === 'job:거너:attack').length, 4);
+
+    run = game('거너', '드루이드', false);
+    await decodeTurn();
+    const first = starts.length;
+    advance(run, 1, { attack: true, special: true, w: true, e: true, r: true, aid: true });
+    advance(run, 28);
+    const voices = starts.slice(first).filter(record => record.name !== 'forest');
+    assert.ok(voices.some(record => record.name === 'job:거너:r'));
+    for (const { time } of voices) {
+        assert.ok(voices.filter(voice => voice.time <= time && time < voice.end).length <= 6);
+    }
+});

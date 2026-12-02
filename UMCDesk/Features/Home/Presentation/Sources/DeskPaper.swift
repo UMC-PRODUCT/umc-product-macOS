@@ -23,6 +23,10 @@ struct DeskPaper {
     var panel: Color { color(0xFFFFFF, 0x242B29) }
     var button: Color { color(0x245843, 0xB2DFCA) }
     var buttonText: Color { color(0xFFFFFF, 0x173E35) }
+    var dockAction: Color { color(0x673C22, 0xF3C989) }
+    var dockActionText: Color { color(0xFFFFFF, 0x2A190D) }
+    var moltAction: Color { color(0x385315, 0xCBE17A) }
+    var moltActionText: Color { color(0xFFFFFF, 0x222F0D) }
 }
 
 struct DeskPaperSurface: View {
