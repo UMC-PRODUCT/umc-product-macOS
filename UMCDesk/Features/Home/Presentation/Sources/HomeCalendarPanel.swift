@@ -14,15 +14,14 @@ struct HomeCalendarPanel: View {
     let retry: () -> Void
 
     @Environment(\.locale) private var locale
-    @ScaledMetric(relativeTo: .body) private var dayHeight = 32.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var dayHeight = 30.0
     @FocusState private var focusedDay: Date?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: UMCSpacing.value12) {
-            Text("내 일정")
-                .umcTypography(.title2Bold)
-                .accessibilityAddTraits(.isHeader)
-            calendarHeader
+        VStack(alignment: .leading, spacing: UMCSpacing.value8) {
+            DeskPanelHeader(title: "내 일정", paper: paper) { monthControls }
+            month
             calendarGrid
             Rectangle()
                 .fill(paper.muted.opacity(0.23))
@@ -38,39 +37,22 @@ struct HomeCalendarPanel: View {
         .accessibilityIdentifier("home.calendar")
     }
 
-    private var calendarHeader: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: UMCSpacing.value8) {
-                month
-                Spacer(minLength: UMCSpacing.value8)
-                monthControls
-            }
-            VStack(alignment: .leading, spacing: UMCSpacing.value4) {
-                month
-                monthControls
-            }
-        }
-    }
-
     private var month: some View {
         Text(model.month, format: .dateTime.year().month(.wide).locale(locale))
-            .umcTypography(.title1Bold)
+            .umcTypography(.title3Bold)
             .accessibilityIdentifier("home.calendar.month")
     }
 
     private var monthControls: some View {
         HStack(spacing: UMCSpacing.value4) {
             Button("오늘") { model.select(.now) }
-                .umcTypography(.headlineBold)
-                .padding(.trailing, UMCSpacing.value4)
+                .buttonStyle(DeskButtonStyle(paper: paper, surface: .action))
                 .accessibilityIdentifier("home.calendar.today")
             monthButton("이전 달", icon: "chevron.backward", offset: -1,
                         identifier: "home.calendar.previous")
             monthButton("다음 달", icon: "chevron.forward", offset: 1,
                         identifier: "home.calendar.next")
         }
-        .buttonStyle(.bordered)
-        .tint(paper.button)
     }
 
     private func monthButton(
@@ -79,8 +61,11 @@ struct HomeCalendarPanel: View {
         Button {
             model.moveMonth(by: offset)
         } label: {
-            Label(title, systemImage: icon).labelStyle(.iconOnly)
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .medium))
         }
+        .buttonStyle(DeskButtonStyle(paper: paper, surface: .icon))
+        .accessibilityLabel(title)
         .help(Text(title))
         .accessibilityIdentifier(identifier)
     }
@@ -127,17 +112,23 @@ struct HomeCalendarPanel: View {
             }
             .overlay {
                 RoundedRectangle(cornerRadius: UMCRadius.value6)
-                    .strokeBorder(focus || today ? paper.button : .clear, lineWidth: focus ? 2 : 1)
+                    .strokeBorder(today ? paper.button : .clear)
                 if selected && today {
                     RoundedRectangle(cornerRadius: UMCRadius.value4)
                         .strokeBorder(paper.buttonText.opacity(0.8))
                         .padding(2)
                 }
+                if focus {
+                    RoundedRectangle(cornerRadius: UMCRadius.value8)
+                        .strokeBorder(paper.ink, lineWidth: 2)
+                        .padding(-2)
+                }
             }
+            .animation(reduceMotion ? nil : DeskInteraction.feedback, value: selected)
             .frame(maxWidth: .infinity)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DeskButtonStyle(paper: paper, surface: .day))
         .focused($focusedDay, equals: day)
         .accessibilityLabel(
             Text(day, format: .dateTime.year().month(.wide).day().weekday(.wide).locale(locale))
@@ -193,11 +184,11 @@ private struct HomeCalendarAgenda: View {
             case .failed:
                 Text("일정을 불러오지 못했어요.").umcTypography(.headlineRegular)
                 Button("다시 시도", action: retry)
+                    .buttonStyle(DeskButtonStyle(paper: paper, surface: .action))
                     .accessibilityIdentifier("home.calendar.retry")
             }
         }
         .foregroundStyle(paper.muted)
-        .accessibilityIdentifier("home.calendar.agenda")
     }
 
     private func title(_ item: HomeCalendarSchedule) -> some View {

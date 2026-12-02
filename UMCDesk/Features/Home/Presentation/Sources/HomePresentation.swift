@@ -57,10 +57,12 @@ final class HomeViewModel {
 }
 
 fileprivate enum Constants {
-    static let arcadeColumnMinimum: CGFloat = 380
+    static let arcadeColumnMinimum: CGFloat = 400
+    static let artworkWidth: CGFloat = 128
     static let artworkAspect: CGFloat = 16.0 / 9.0
-    static let cardRadius: CGFloat = 14
-    static let actionHeight: CGFloat = 40
+    static let actionHeight: CGFloat = 34
+    static let hoverDuration: TimeInterval = 0.16
+    static let pressDuration: TimeInterval = 0.12
 }
 
 private enum ArcadeGame: Hashable {
@@ -277,11 +279,7 @@ private struct HomeWorkspace: View {
                 .umcTypography(.largeTitle3Bold)
                 .foregroundStyle(paper.ink)
                 .accessibilityAddTraits(.isHeader)
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: Constants.arcadeColumnMinimum),
-                                   spacing: UMCSpacing.value16)],
-                spacing: UMCSpacing.value16
-            ) {
+            ArcadeCardLayout {
                 arcadeCard(.dock)
                 arcadeCard(.molt)
             }
@@ -326,12 +324,50 @@ private struct HomeWorkspace: View {
     }
 }
 
+private struct ArcadeCardLayout: Layout {
+    private let gap = UMCSpacing.value16
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? (2 * Constants.arcadeColumnMinimum + gap)
+        let columns = widths(available: width, count: subviews.count)
+        let height = cardHeight(at: columns.width, subviews: subviews)
+        let rows = columns.sideBySide ? 1 : subviews.count
+        return CGSize(width: width, height: CGFloat(rows) * height + CGFloat(max(0, rows - 1)) * gap)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        let columns = widths(available: bounds.width, count: subviews.count)
+        let height = cardHeight(at: columns.width, subviews: subviews)
+        for (index, subview) in subviews.enumerated() {
+            let offset = CGFloat(index)
+            let point = CGPoint(
+                x: bounds.minX + (columns.sideBySide ? offset * (columns.width + gap) : 0),
+                y: bounds.minY + (columns.sideBySide ? 0 : offset * (height + gap))
+            )
+            subview.place(at: point, anchor: .topLeading,
+                          proposal: ProposedViewSize(width: columns.width, height: height))
+        }
+    }
+
+    private func widths(available width: CGFloat, count: Int) -> (sideBySide: Bool, width: CGFloat) {
+        let sideBySide = count == 2 && width >= 2 * Constants.arcadeColumnMinimum + gap
+        return (sideBySide, sideBySide ? (width - gap) / 2 : width)
+    }
+
+    private func cardHeight(at width: CGFloat, subviews: Subviews) -> CGFloat {
+        subviews.map { $0.sizeThatFits(.init(width: width, height: nil)).height }.max() ?? 0
+    }
+}
+
 private struct ArcadeGameCard: View {
     let paper: DeskPaper
     let game: ArcadeGame
     let focus: FocusState<ArcadeGame?>.Binding
     let play: () -> Void
     @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
     private static let moltCover: NSImage? = Bundle.module
@@ -341,40 +377,53 @@ private struct ArcadeGameCard: View {
     private var focused: Bool { focus.wrappedValue == game }
     private var actionFill: Color { game == .dock ? paper.dockAction : paper.moltAction }
     private var actionText: Color { game == .dock ? paper.dockActionText : paper.moltActionText }
+    private var hoverAnimation: Animation? {
+        reduceMotion ? nil : .easeOut(duration: Constants.hoverDuration)
+    }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Constants.cardRadius)
+        let shape = RoundedRectangle(cornerRadius: UMCRadius.value16)
         Button(action: play) {
-            VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: UMCSpacing.value12) {
                 artwork
-                VStack(alignment: .leading, spacing: UMCSpacing.value12) {
+                VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: UMCSpacing.value4) {
                         Text(game.title)
-                            .umcTypography(.title1Bold)
+                            .umcTypography(.title2Bold)
                             .foregroundStyle(paper.ink)
                         Text(game.goal)
                             .umcTypography(.headlineRegular)
                             .foregroundStyle(paper.muted)
                     }
                     .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: UMCSpacing.value8)
                     Label(game.action, systemImage: game.actionIcon)
                         .umcTypography(.headlineBold)
                         .padding(.horizontal, UMCSpacing.value16)
+                        .padding(.vertical, UMCSpacing.value4)
                         .frame(minHeight: Constants.actionHeight)
                         .foregroundStyle(actionText)
-                        .background(actionFill, in: .rect(cornerRadius: 8))
+                        .background(actionFill, in: .rect(cornerRadius: UMCRadius.value8))
                 }
-                .padding(UMCSpacing.value20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(paper.panel, in: shape)
-            .clipShape(shape)
+            .padding(UMCSpacing.value16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background {
+                shape.fill(paper.panel)
+                    .overlay {
+                        shape.fill(paper.mint.opacity(hovered ? 0.45 : 0))
+                            .animation(hoverAnimation, value: hovered)
+                    }
+            }
             .overlay {
                 shape.strokeBorder(paper.ink.opacity(outlineOpacity), lineWidth: focused ? 3 : 1)
+                    .animation(hoverAnimation, value: hovered)
             }
             .contentShape(shape)
         }
-        .buttonStyle(ArcadeCardButtonStyle())
+        .buttonStyle(ArcadeCardButtonStyle(reduceMotion: reduceMotion))
         .focused(focus, equals: game)
         .onHover { hovered = $0 }
         .onKeyPress(.return) {
@@ -393,7 +442,8 @@ private struct ArcadeGameCard: View {
 
     private var artwork: some View {
         paper.mint
-            .aspectRatio(Constants.artworkAspect, contentMode: .fit)
+            .frame(width: Constants.artworkWidth,
+                   height: Constants.artworkWidth / Constants.artworkAspect)
             .overlay {
                 switch game {
                 case .dock:
@@ -404,14 +454,19 @@ private struct ArcadeGameCard: View {
                     }
                 }
             }
-            .clipped()
+            .clipShape(.rect(cornerRadius: UMCRadius.value8))
             .accessibilityHidden(true)
     }
 }
 
 private struct ArcadeCardButtonStyle: ButtonStyle {
+    let reduceMotion: Bool
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.82 : 1)
+        configuration.label
+            .opacity(configuration.isPressed ? 0.89 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: Constants.pressDuration),
+                       value: configuration.isPressed)
     }
 }
 

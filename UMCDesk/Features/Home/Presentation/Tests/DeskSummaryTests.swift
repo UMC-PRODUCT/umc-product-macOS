@@ -15,6 +15,11 @@ import Testing
     #expect(DeskCardLayout.Arrangement(width: 760) == .columns)
 }
 
+@Test func shortcutsStackBelowThreeEqualColumns() {
+    #expect(DeskCardLayout.Arrangement(width: 527, columns: .shortcuts) == .stack)
+    #expect(DeskCardLayout.Arrangement(width: 528, columns: .shortcuts) == .columns)
+}
+
 @Test @MainActor func readyScheduleAppearsWhileNoticeRefreshIsPending() async throws {
     let fixture = DeskFixture()
     let model = HomeViewModel(fixture)

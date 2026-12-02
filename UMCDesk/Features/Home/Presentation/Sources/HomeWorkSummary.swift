@@ -20,9 +20,8 @@ struct HomeWorkSummary: View {
                 .umcTypography(.title2Bold)
                 .foregroundStyle(paper.ink)
                 .accessibilityAddTraits(.isHeader)
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: UMCSpacing.value12) { shortcuts }
-                VStack(alignment: .leading, spacing: UMCSpacing.value12) { shortcuts }
+            DeskCardLayout(columns: .shortcuts) {
+                shortcuts
             }
         }
     }
@@ -63,7 +62,7 @@ struct HomeWorkSummary: View {
             Button { onOpen(destination) } label: {
                 shortcutLabel(title, icon: icon, content: content, actionable: true)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(DeskButtonStyle(paper: paper, surface: .card))
             .accessibilityHint("해당 탭으로 이동")
         } else {
             shortcutLabel(title, icon: icon, content: content, actionable: false)
@@ -75,7 +74,11 @@ struct HomeWorkSummary: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: UMCSpacing.value4) {
             HStack(spacing: UMCSpacing.value8) {
-                Label(title, systemImage: icon).umcTypography(.headlineBold)
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                Text(title).umcTypography(.headlineBold)
                 if actionable {
                     Spacer(minLength: UMCSpacing.value8)
                     Image(systemName: "chevron.forward")
@@ -90,7 +93,8 @@ struct HomeWorkSummary: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(UMCSpacing.value12)
-        .frame(minWidth: 168, maxWidth: .infinity, minHeight: 74, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 70, maxHeight: .infinity,
+               alignment: .topLeading)
         .background { DeskPanelSurface(paper: paper) }
         .contentShape(.rect(cornerRadius: UMCRadius.value16))
         .accessibilityElement(children: .combine)

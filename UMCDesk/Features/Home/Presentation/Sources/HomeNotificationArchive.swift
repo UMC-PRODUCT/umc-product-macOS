@@ -23,17 +23,7 @@ struct HomeNotificationOverview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: UMCSpacing.value12) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    heading
-                    Spacer(minLength: UMCSpacing.value8)
-                    archiveButton
-                }
-                VStack(alignment: .leading, spacing: UMCSpacing.value8) {
-                    heading
-                    archiveButton
-                }
-            }
+            DeskPanelHeader(title: "알림 보관함", paper: paper) { archiveButton }
             switch model.notifications {
             case .loaded(let items) where !items.isEmpty:
                 VStack(alignment: .leading, spacing: 0) {
@@ -51,10 +41,12 @@ struct HomeNotificationOverview: View {
                                     .accessibilityHidden(true)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, UMCSpacing.value12)
+                            .padding(.vertical, UMCSpacing.value8)
+                            .padding(.horizontal, UMCSpacing.value4)
+                            .frame(minHeight: 52)
                             .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(DeskButtonStyle(paper: paper, surface: .row))
                         .accessibilityIdentifier("home.notifications.preview.\(item.id)")
                     }
                 }
@@ -75,18 +67,9 @@ struct HomeNotificationOverview: View {
         .accessibilityIdentifier("home.notifications")
     }
 
-    private var heading: some View {
-        Text("알림 보관함")
-            .umcTypography(.title2Bold)
-            .foregroundStyle(paper.ink)
-            .accessibilityAddTraits(.isHeader)
-    }
-
     private var archiveButton: some View {
         Button("전체 보기") { archive = ArchiveSelection() }
-            .buttonStyle(.bordered)
-            .umcTypography(.headlineBold)
-            .tint(paper.button)
+            .buttonStyle(DeskButtonStyle(paper: paper, surface: .action))
             .accessibilityIdentifier("home.notifications.open")
             .accessibilityHint("알림 보관함 열기")
     }
@@ -99,6 +82,7 @@ private struct HomeNotificationArchive: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var requestedPage: UUID?
     @State private var expanded: Set<String>
     private var paper: DeskPaper { DeskPaper(dark: scheme == .dark) }
@@ -118,6 +102,7 @@ private struct HomeNotificationArchive: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: UMCSpacing.value16)
                 Button("닫기", role: .cancel) { dismiss() }
+                    .buttonStyle(DeskButtonStyle(paper: paper, surface: .action))
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("home.notifications.close")
             }
@@ -137,11 +122,10 @@ private struct HomeNotificationArchive: View {
         }
         .foregroundStyle(paper.ink)
         .background(paper.panel)
-        .frame(minWidth: 420, idealWidth: 560, minHeight: 340, idealHeight: 460)
+        .frame(minWidth: 360, idealWidth: 540, minHeight: 340, idealHeight: 460)
         .task(id: requestedPage) {
             if requestedPage != nil { await model.loadMoreNotifications() }
         }
-        .accessibilityIdentifier("home.notifications.archive")
     }
 
     @ViewBuilder private var content: some View {
@@ -151,7 +135,7 @@ private struct HomeNotificationArchive: View {
                 ForEach(items) { item in
                     DisclosureGroup(isExpanded: Binding(
                         get: { expanded.contains(item.id) },
-                        set: { if $0 { expanded.insert(item.id) } else { expanded.remove(item.id) } }
+                        set: { setExpanded($0, for: item.id) }
                     )) {
                         Text(item.body)
                             .umcTypography(.headlineRegular)
@@ -165,13 +149,21 @@ private struct HomeNotificationArchive: View {
                     }
                     .id(item.id)
                     .accessibilityIdentifier("home.notifications.item.\(item.id)")
-                    .padding(.vertical, UMCSpacing.value12)
+                    .padding(.vertical, UMCSpacing.value8)
                     Divider().accessibilityHidden(true)
                 }
                 pagination
             }
         default:
             NotificationStatus(state: model.notifications, paper: paper, retry: retry)
+        }
+    }
+
+    private func setExpanded(_ isExpanded: Bool, for id: String) {
+        var transaction = Transaction(animation: reduceMotion ? nil : DeskInteraction.disclosure)
+        transaction.disablesAnimations = reduceMotion
+        withTransaction(transaction) {
+            if isExpanded { expanded.insert(id) } else { expanded.remove(id) }
         }
     }
 
@@ -188,6 +180,7 @@ private struct HomeNotificationArchive: View {
                         .foregroundStyle(paper.muted)
                 }
                 Button(model.pageFailed ? "다시 시도" : "더 보기") { requestedPage = UUID() }
+                    .buttonStyle(DeskButtonStyle(paper: paper, surface: .action))
                     .accessibilityIdentifier("home.notifications.more")
             }
             .padding(.top, UMCSpacing.value16)
@@ -234,6 +227,7 @@ private struct NotificationStatus: View {
                 } else {
                     Text("알림을 불러오지 못했어요.")
                     Button("다시 시도", action: retry)
+                        .buttonStyle(DeskButtonStyle(paper: paper, surface: .action))
                         .accessibilityIdentifier("home.notifications.retry")
                 }
             }
