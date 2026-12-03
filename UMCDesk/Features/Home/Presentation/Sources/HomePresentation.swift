@@ -4,6 +4,7 @@
 //  Created by euijjang97 on 11/23/26.
 //
 
+import AppKit
 import CoreDesignSystem
 import CoreUIComponents
 import HomeDomain
@@ -16,7 +17,6 @@ public enum HomeDestination {
 
 @MainActor @Observable
 final class HomeViewModel {
-    var profile: HomeProfile?
     var schedule: Loadable<HomeSchedule?> = .idle
     var notice: Loadable<String?> = .idle
     var project: Loadable<String?> = .idle
@@ -24,35 +24,14 @@ final class HomeViewModel {
 
     init(_ repository: any HomeRepository) { self.repository = repository }
 
-    enum Focus: Equatable { case schedule, project, notice, empty }
-
-    var focus: Focus {
-        guard case .loaded(nil) = schedule else { return .schedule }
-        switch project {
-        case .loaded(.some): return .project
-        case .loaded(nil):
-            switch notice {
-            case .loaded(.some): return .notice
-            case .loaded(nil): return .empty
-            default: return .schedule
-            }
-        default: return .schedule
-        }
-    }
-
     func load() async {
         schedule = refreshing(schedule)
         notice = refreshing(notice)
         project = refreshing(project)
-        async let identity: Void = loadProfile()
         async let schedules: Void = read(repository.schedule) { self.schedule = $0 }
         async let notices: Void = read(repository.notice) { self.notice = $0 }
         async let projects: Void = read(repository.project) { self.project = $0 }
-        _ = await (identity, schedules, notices, projects)
-    }
-
-    private func loadProfile() async {
-        if let value = try? await repository.profile(), !Task.isCancelled { profile = value }
+        _ = await (schedules, notices, projects)
     }
 
     private func refreshing<Value>(_ state: Loadable<Value>) -> Loadable<Value> {
@@ -71,18 +50,47 @@ final class HomeViewModel {
 
 }
 
+fileprivate enum Constants {
+    static let arcadeColumnMinimum: CGFloat = 400
+    static let artworkWidth: CGFloat = 92
+    static let artworkAspect: CGFloat = 16.0 / 9.0
+    static let actionHeight: CGFloat = 30
+    static let hoverDuration: TimeInterval = 0.16
+    static let pressDuration: TimeInterval = 0.12
+}
+
+private enum ArcadeGame: Hashable {
+    case dock, molt
+
+    var title: LocalizedStringKey {
+        self == .dock ? "소인이 찍겠습니다!" : "MOLT · 허물숲 첫 원정"
+    }
+
+    var goal: LocalizedStringKey {
+        self == .dock
+            ? "소인기 세 면을 펼쳐 배달을 마쳐요."
+            : "유리날개사마귀를 추적해 잡아요."
+    }
+
+    var action: LocalizedStringKey {
+        self == .dock ? "한 판 하기" : "원정 시작"
+    }
+
+    var actionIcon: String { self == .dock ? "play.fill" : "location.fill" }
+
+    var voiceOverLabel: LocalizedStringKey {
+        self == .dock ? "소인이 찍겠습니다! 한 판 하기" : "MOLT 허물숲 첫 원정 시작"
+    }
+}
+
 public struct HomeView: View {
-    @State private var model: HomeViewModel
-    @State private var dockOwner: DockRecordStore?
-    @State private var dockRecords = DockRecords()
-    @FocusState private var dockFocused: Bool
+    private struct Owner: Hashable {
+        let memberID: String?
+        let defaults: ObjectIdentifier
+    }
+
+    private let repository: any HomeRepository
     private let recordStore: DockRecordStore
-    @State private var reload = UUID()
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @State private var wideHero = false
-    @State private var narrowPage = false
-    private var paper: DeskPaper { DeskPaper(dark: scheme == .dark) }
     private let onOpen: ((HomeDestination) -> Void)?
 
     public init(
@@ -90,21 +98,75 @@ public struct HomeView: View {
         defaults: UserDefaults = .standard,
         onOpen: ((HomeDestination) -> Void)? = nil
     ) {
-        _model = State(initialValue: HomeViewModel(repository))
+        self.repository = repository
         recordStore = DockRecordStore(defaults: defaults, memberID: memberID)
         self.onOpen = onOpen
     }
 
     public var body: some View {
+        HomeWorkspace(repository: repository, recordStore: recordStore, onOpen: onOpen)
+            .id(Owner(memberID: recordStore.memberID,
+                      defaults: ObjectIdentifier(recordStore.defaults)))
+    }
+}
+
+private struct HomeWorkspace: View {
+    private struct ScheduleLoad: Hashable {
+        let month: Date
+        let revision: UUID
+    }
+
+    private struct GameSession: Equatable {
+        let id = UUID()
+        let game: ArcadeGame
+        let owner: DockRecordStore
+    }
+
+    @State private var model: HomeViewModel
+    @State private var dashboard: HomeDashboardModel
+    @State private var gameSession: GameSession?
+    @State private var returningGame: GameSession?
+    @State private var dockSnapshot: (owner: DockRecordStore, records: DockRecords)?
+    @FocusState private var focusedGame: ArcadeGame?
+    @FocusState private var briefingFocus: HomeBriefingFocus?
+    @AccessibilityFocusState private var briefingAccessibilityFocus: HomeBriefingFocus?
+    @State private var briefingReturn: HomeBriefingFocus?
+    @State private var briefingSelection: (id: String, origin: HomeBriefingFocus)?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.umcBodyTextScale) private var bodyScale
+    private let recordStore: DockRecordStore
+    @State private var reload = UUID()
+    @State private var scheduleReload = UUID()
+    @State private var notificationReload = UUID()
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    private var paper: DeskPaper { DeskPaper(dark: scheme == .dark) }
+    private let onOpen: ((HomeDestination) -> Void)?
+
+    init(
+        repository: any HomeRepository,
+        recordStore: DockRecordStore,
+        onOpen: ((HomeDestination) -> Void)?
+    ) {
+        _model = State(initialValue: HomeViewModel(repository))
+        _dashboard = State(initialValue: HomeDashboardModel(repository))
+        self.recordStore = recordStore
+        self.onOpen = onOpen
+    }
+
+    var body: some View {
+        let scheduleLoad = ScheduleLoad(month: dashboard.month, revision: scheduleReload)
         Group {
-            if let dockOwner, dockOwner == recordStore {
-                DockSessionView(record: { score in
-                    guard self.dockOwner == recordStore else { return }
-                    dockRecords = dockOwner.record(score)
-                }, close: {
-                    self.dockOwner = nil
-                    Task { @MainActor in dockFocused = true }
-                })
+            if let gameSession, gameSession.owner == recordStore {
+                switch gameSession.game {
+                case .dock:
+                    DockSessionView(record: { score in
+                        guard self.gameSession == gameSession else { return }
+                        dockSnapshot = (recordStore, recordStore.record(score))
+                    }, close: { closeGame(gameSession) })
+                case .molt:
+                    MoltSessionView { closeGame(gameSession) }
+                }
             } else {
                 home
             }
@@ -132,82 +194,126 @@ public struct HomeView: View {
             }
             Button(AppLocalization.string("새로고침"), systemImage: "arrow.clockwise") {
                 dismiss()
-                reload = UUID()
+                refresh()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(paper.background)
         .tint(UMCColor.Semantic.textBrandDefault)
         .task(id: reload) { await model.load() }
+        .task(id: scheduleLoad) { await dashboard.loadSchedules(for: scheduleLoad.month) }
+        .task(id: notificationReload) { await dashboard.loadNotifications() }
         .onChange(of: recordStore, initial: true) { _, store in
-            if dockOwner != store { dockOwner = nil }
-            dockRecords = store.load()
+            if gameSession?.owner != store { gameSession = nil }
+            if returningGame?.owner != store { returningGame = nil }
+            dockSnapshot = (store, store.load())
         }
     }
 
     private var home: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: UMCSpacing.value24) {
-                homeHeader
-                workSummary
-                dockCard
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: UMCSpacing.value24) {
+                    briefing(in: proxy)
+                    DeskCardLayout(
+                        prefersStack: typeSize.isAccessibilitySize || bodyScale >= 1.2
+                    ) {
+                        HomeCalendarPanel(
+                            model: dashboard, paper: paper, selectedID: briefingSelection?.id,
+                            focus: $briefingFocus, accessibilityFocus: $briefingAccessibilityFocus,
+                            select: { id in
+                                openBriefing(id, from: .agenda(id))
+                                proxy.scrollTo("home.briefing", anchor: .top)
+                            },
+                            retry: { scheduleReload = UUID() }
+                        )
+                        HomeNotificationOverview(model: dashboard, paper: paper) {
+                            notificationReload = UUID()
+                        }
+                        Rectangle().fill(paper.muted.opacity(contrast == .increased ? 0.65 : 0.18))
+                            .accessibilityHidden(true)
+                    }
+                    Divider().accessibilityHidden(true)
+                    arcade
+                    dockScoreSection
+                    HomeWorkSummary(model: model, paper: paper, onOpen: onOpen)
+                }
+                .frame(maxWidth: 1120)
+                .padding(UMCSpacing.value24)
+                .frame(maxWidth: .infinity)
+                .transformEnvironment(\.umcFontDesign) { design in
+                    if design == nil { design = .default }
+                }
             }
-            .frame(maxWidth: 1120)
-            .padding(narrowPage ? UMCSpacing.value20 : UMCSpacing.value32)
-            .frame(maxWidth: .infinity)
-            .transformEnvironment(\.umcFontDesign) { design in
-                if design == nil { design = .default }
+            .onChange(of: dashboard.selectedDate) {
+                briefingSelection = nil
+                briefingReturn = nil
             }
-        }
-        .onGeometryChange(for: Bool.self) { $0.size.width < 684 } action: {
-            narrowPage = $0
+            .onChange(of: briefingSelection?.id) { _, id in
+                if id != nil {
+                    briefingFocus = .action
+                    briefingAccessibilityFocus = .schedule
+                } else if let origin = briefingReturn {
+                    briefingFocus = origin
+                    briefingAccessibilityFocus = origin
+                    briefingReturn = nil
+                }
+            }
+            .task(id: returningGame?.id) {
+                guard let session = returningGame, session.owner == recordStore else { return }
+                proxy.scrollTo(session.game, anchor: .center)
+                focusedGame = session.game
+                returningGame = nil
+            }
         }
     }
 
-    private var homeHeader: some View {
-        HStack {
-            Text(model.profile.map { "안녕, " + $0.nickname + "." } ?? "나만의 공간")
-                .umcTypography(.largeTitle2Bold)
-            Spacer()
-            Button {
-                reload = UUID()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 19, weight: .medium))
-                    .frame(width: 32, height: 32).contentShape(.rect)
+    private func briefing(in proxy: ScrollViewProxy) -> some View {
+        TimelineView(.everyMinute) { context in
+            if let briefing = HomeBriefing(
+                date: dashboard.selectedDate, now: context.date, calendar: dashboard.calendar,
+                schedules: dashboard.agenda
+            ) {
+                HomeScheduleBriefing(
+                    model: dashboard, briefing: briefing, paper: paper,
+                    selectedID: briefingSelection?.id, focus: $briefingFocus,
+                    accessibilityFocus: $briefingAccessibilityFocus, select: openBriefing,
+                    close: { closeBriefing(in: proxy) }, refresh: refresh,
+                    retry: { scheduleReload = UUID() }
+                )
+                .id("home.briefing")
+                .onExitCommand {
+                    if briefingSelection != nil { closeBriefing(in: proxy) }
+                }
+                .onChange(of: dashboard.calendar.startOfDay(for: context.date), initial: true) {
+                    dashboard.advanceToday(to: context.date)
+                }
+                .onChange(of: briefing.schedules.map(\.id)) { _, ids in
+                    if let selection = briefingSelection, !ids.contains(selection.id) {
+                        briefingSelection = nil
+                    }
+                }
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("새로고침")
-            .help("새로고침")
         }
     }
 
-    private var workSummary: some View {
-        DeskCardLayout {
-            hero
-            if model.focus != .notice && model.focus != .empty {
-                companion("공지", state: model.notice, destination: .notice)
-            }
-            if model.focus != .project && model.focus != .empty {
-                companion("프로젝트", state: model.project, destination: .project)
-            }
+    private func openBriefing(_ id: String, from origin: HomeBriefingFocus) {
+        briefingSelection = (id, origin)
+    }
+
+    private func closeBriefing(in proxy: ScrollViewProxy) {
+        guard let selection = briefingSelection else { return }
+        briefingReturn = selection.origin
+        briefingSelection = nil
+        if case .agenda = selection.origin {
+            proxy.scrollTo(selection.origin, anchor: .center)
         }
     }
 
-    private var heroTitle: String {
-        switch model.focus {
-        case .empty: return "표시할 일정, 프로젝트, 공지가 없어요"
-        case .project: if case .loaded(let title?) = model.project { return title }
-        case .notice: if case .loaded(let title?) = model.notice { return title }
-        case .schedule:
-            switch model.schedule {
-            case .loaded(let item?): return item.name
-            case .loaded(nil): return "오늘 남은 일정이 없어요"
-            case .failed: return "일정을 불러오지 못했어요"
-            case .idle, .loading: return ""
-            }
-        }
-        return ""
+    private func refresh() {
+        reload = UUID()
+        scheduleReload = UUID()
+        notificationReload = UUID()
     }
 
     private var schedule: HomeSchedule? {
@@ -215,126 +321,46 @@ public struct HomeView: View {
         return nil
     }
 
-    private var hero: some View {
-        let showArt = wideHero && heroTitle.count <= 80
-        return HStack {
-            VStack(alignment: .leading, spacing: UMCSpacing.value16) {
-                if model.focus == .schedule && heroTitle.isEmpty {
-                    placeholders
-                } else {
-                    VStack(alignment: .leading, spacing: UMCSpacing.value8) {
-                        Text(schedule?.startsAt ?? .now,
-                             format: .dateTime.month().day().weekday(.wide))
-                            .umcTypography(.title4Regular)
-                            .foregroundStyle(paper.muted)
-                        Rectangle().fill(paper.muted.opacity(0.38))
-                            .frame(maxWidth: 230).frame(height: 1)
-                            .padding(.bottom, UMCSpacing.value4)
-                        Text(heroTitle).umcTypography(.largeTitle1Bold)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let schedule {
-                            Text(schedule.startsAt, format: .dateTime.hour().minute())
-                                .umcTypography(.title2Regular)
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                if let onOpen, model.focus != .empty {
-                    let action: (String, HomeDestination) = switch model.focus {
-                    case .project: ("프로젝트 보기", .project)
-                    case .notice: ("공지 보기", .notice)
-                    case .schedule, .empty: ("일정 보기", .activity)
-                    }
-                    Button { onOpen(action.1) } label: {
-                        Text(action.0).umcTypography(.headlineBold)
-                            .padding(.horizontal, UMCSpacing.value16)
-                            .frame(minHeight: 32)
-                            .foregroundStyle(paper.buttonText)
-                            .background(paper.button, in: .rect(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(model.focus == .schedule ? "활동 탭으로 이동" : "해당 탭으로 이동")
-                }
+    private var arcade: some View {
+        VStack(alignment: .leading, spacing: UMCSpacing.value12) {
+            Label("홈 아케이드", systemImage: "gamecontroller")
+                .umcTypography(.title2Bold)
+                .foregroundStyle(paper.ink)
+                .accessibilityAddTraits(.isHeader)
+            ArcadeCardLayout {
+                arcadeCard(.dock)
+                arcadeCard(.molt)
             }
-            Spacer(minLength: showArt ? 188 : 0)
-        }
-        .foregroundStyle(paper.ink)
-        .padding(UMCSpacing.value32)
-        .frame(maxWidth: .infinity, minHeight: 272, maxHeight: .infinity, alignment: .leading)
-        .background { DeskPaperSurface(paper: paper, showsCalendar: showArt) }
-        .onGeometryChange(for: Bool.self) { $0.size.width >= 536 } action: { wideHero = $0 }
-        .accessibilityElement(children: .contain)
-    }
-
-    private var placeholders: some View {
-        VStack(alignment: .leading, spacing: UMCSpacing.value16) {
-            ForEach([90, 210, 70], id: \.self) { width in
-                RoundedRectangle(cornerRadius: 4).fill(paper.muted.opacity(0.18))
-                    .frame(maxWidth: CGFloat(width)).frame(height: width == 210 ? 36 : 18)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("일정을 불러오는 중")
-    }
-
-    @ViewBuilder
-    private func companion(
-        _ title: String, state: Loadable<String?>, destination: HomeDestination
-    ) -> some View {
-        let content = switch state {
-        case .loaded(let value): value ?? (destination == .notice ? "표시할 공지가 없어요" : "표시할 프로젝트가 없어요")
-        case .failed: destination == .notice ? "공지를 불러오지 못했어요" : "프로젝트를 불러오지 못했어요"
-        case .idle, .loading: "불러오는 중"
-        }
-        let card = VStack(alignment: .leading, spacing: UMCSpacing.value8) {
-            HStack(spacing: UMCSpacing.value8) {
-                Capsule().fill(paper.muted).frame(width: 3, height: 14)
-                Text(title).umcTypography(.headlineBold)
-            }
-            .foregroundStyle(paper.muted)
-            Text(content).umcTypography(.title3Bold)
-                .fixedSize(horizontal: false, vertical: true)
-            if onOpen != nil {
-                Divider().accessibilityHidden(true)
-                HStack {
-                    Text(title + " 보기").umcTypography(.headlineRegular)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                }
-                .foregroundStyle(paper.muted)
-            }
-        }
-        .padding(UMCSpacing.value20)
-        .frame(maxWidth: .infinity, minHeight: 120, maxHeight: .infinity, alignment: .leading)
-        .background { panelSurface }
-        .contentShape(.rect(cornerRadius: 14))
-        if let onOpen {
-            Button { onOpen(destination) } label: { card }
-                .buttonStyle(.plain)
-                .accessibilityLabel(title + ", " + content)
-                .accessibilityHint(title + " 탭으로 이동")
-        } else {
-            card.accessibilityElement(children: .combine)
         }
     }
 
-    private var dockCard: some View {
-        VStack(alignment: .leading, spacing: UMCSpacing.value8) {
-            Label("소인이 찍겠습니다!", systemImage: "ferry.fill").umcTypography(.title2Bold)
-            Text("꾹이의 접지부두 · 소인기 세 면 펼치기").umcTypography(.headlineRegular)
-            Text("WASD 이동 · ← → 회전 · F 소인").umcTypography(.calloutRegular)
-            Text("최고 \(dockRecords.best)점 · 누적 \(dockRecords.total)점")
-            if !dockRecords.recent.isEmpty {
-                Text("최근 플레이 · " + dockRecords.recent.map { "\($0)점" }.joined(separator: " / "))
-            }
-            Button("한 판 하기") { dockOwner = recordStore }
-                .buttonStyle(.borderedProminent)
-                .focused($dockFocused)
-                .accessibilityLabel("소인이 찍겠습니다! 한 판 하기")
+    private func arcadeCard(_ game: ArcadeGame) -> some View {
+        ArcadeGameCard(paper: paper, game: game, best: dockRecords.best, focus: $focusedGame) {
+            gameSession = GameSession(game: game, owner: recordStore)
         }
+        .id(game)
+    }
+
+    private var dockRecords: DockRecords {
+        if let dockSnapshot, dockSnapshot.owner == recordStore { return dockSnapshot.records }
+        return DockRecords()
+    }
+
+    private var dockScoreSection: some View {
+        DockScoreSummary(
+            paper: paper,
+            records: dockRecords,
+            savesScores: recordStore.memberID?.isEmpty == false
+        )
         .padding(UMCSpacing.value20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { panelSurface }
+    }
+
+    private func closeGame(_ session: GameSession) {
+        guard gameSession == session, session.owner == recordStore else { return }
+        gameSession = nil
+        returningGame = session
     }
 
     private var panelSurface: some View {
@@ -345,5 +371,195 @@ public struct HomeView: View {
                     .strokeBorder(.primary.opacity(contrast == .increased ? 0.55 : 0.13))
             }
             .shadow(color: .black.opacity(0.07), radius: 3, y: 2)
+    }
+}
+
+private struct ArcadeCardLayout: Layout {
+    private let gap = UMCSpacing.value16
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? (2 * Constants.arcadeColumnMinimum + gap)
+        let columns = widths(available: width, count: subviews.count)
+        let height = cardHeight(at: columns.width, subviews: subviews)
+        let rows = columns.sideBySide ? 1 : subviews.count
+        return CGSize(width: width, height: CGFloat(rows) * height + CGFloat(max(0, rows - 1)) * gap)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        let columns = widths(available: bounds.width, count: subviews.count)
+        let height = cardHeight(at: columns.width, subviews: subviews)
+        for (index, subview) in subviews.enumerated() {
+            let offset = CGFloat(index)
+            let point = CGPoint(
+                x: bounds.minX + (columns.sideBySide ? offset * (columns.width + gap) : 0),
+                y: bounds.minY + (columns.sideBySide ? 0 : offset * (height + gap))
+            )
+            subview.place(at: point, anchor: .topLeading,
+                          proposal: ProposedViewSize(width: columns.width, height: height))
+        }
+    }
+
+    private func widths(available width: CGFloat, count: Int) -> (sideBySide: Bool, width: CGFloat) {
+        let sideBySide = count == 2 && width >= 2 * Constants.arcadeColumnMinimum + gap
+        return (sideBySide, sideBySide ? (width - gap) / 2 : width)
+    }
+
+    private func cardHeight(at width: CGFloat, subviews: Subviews) -> CGFloat {
+        subviews.map { $0.sizeThatFits(.init(width: width, height: nil)).height }.max() ?? 0
+    }
+}
+
+private struct ArcadeGameCard: View {
+    let paper: DeskPaper
+    let game: ArcadeGame
+    let best: Int
+    let focus: FocusState<ArcadeGame?>.Binding
+    let play: () -> Void
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private static let moltCover: NSImage? = Bundle.module
+        .url(forResource: "molt-cover", withExtension: "webp")
+        .flatMap(NSImage.init(contentsOf:))
+
+    private var focused: Bool { focus.wrappedValue == game }
+    private var actionFill: Color { game == .dock ? paper.dockAction : paper.moltAction }
+    private var actionText: Color { game == .dock ? paper.dockActionText : paper.moltActionText }
+    private var hoverAnimation: Animation? {
+        reduceMotion ? nil : .easeOut(duration: Constants.hoverDuration)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: UMCRadius.value16)
+        Button(action: play) {
+            HStack(spacing: UMCSpacing.value12) {
+                artwork
+                VStack(alignment: .leading, spacing: UMCSpacing.value4) {
+                    Text(game.title)
+                        .umcTypography(.title3Bold)
+                        .foregroundStyle(paper.ink)
+                    (game == .dock && best > 0
+                        ? briefingText("내 최고 점수 \(best.formatted())점") : Text(game.goal))
+                        .umcTypography(.calloutRegular)
+                        .foregroundStyle(paper.muted)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: game.actionIcon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(actionText)
+                    .frame(width: Constants.actionHeight, height: Constants.actionHeight)
+                    .background(actionFill, in: .circle)
+                    .accessibilityHidden(true)
+            }
+            .padding(UMCSpacing.value8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background {
+                shape.fill(paper.panel.opacity(hovered ? 1 : 0))
+                    .overlay {
+                        shape.fill(paper.mint.opacity(hovered ? 0.45 : 0))
+                            .animation(hoverAnimation, value: hovered)
+                    }
+            }
+            .overlay {
+                shape.strokeBorder(paper.ink.opacity(outlineOpacity), lineWidth: focused ? 3 : 1)
+                    .animation(hoverAnimation, value: hovered)
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(ArcadeCardButtonStyle(reduceMotion: reduceMotion))
+        .focused(focus, equals: game)
+        .onHover { hovered = $0 }
+        .onKeyPress(.return) {
+            play()
+            return .handled
+        }
+        .accessibilityLabel(game.voiceOverLabel)
+        .accessibilityHint(game.goal)
+        .help(Text(game.action))
+    }
+
+    private var outlineOpacity: Double {
+        if focused { return 1 }
+        if hovered || contrast == .increased { return 0.72 }
+        return 0
+    }
+
+    private var artwork: some View {
+        paper.mint
+            .frame(width: Constants.artworkWidth,
+                   height: Constants.artworkWidth / Constants.artworkAspect)
+            .overlay {
+                switch game {
+                case .dock:
+                    Image("dock-thumbnail", bundle: .module).resizable().scaledToFill()
+                case .molt:
+                    if let image = Self.moltCover {
+                        Image(nsImage: image).resizable().scaledToFill()
+                    }
+                }
+            }
+            .clipShape(.rect(cornerRadius: UMCRadius.value8))
+            .accessibilityHidden(true)
+    }
+}
+
+private struct ArcadeCardButtonStyle: ButtonStyle {
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.89 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: Constants.pressDuration),
+                       value: configuration.isPressed)
+    }
+}
+
+private struct DockScoreSummary: View {
+    let paper: DeskPaper
+    let records: DockRecords
+    let savesScores: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: UMCSpacing.value12) {
+            Text("나의 첫 부두 기록")
+                .umcTypography(.title3Bold)
+                .foregroundStyle(paper.ink)
+                .accessibilityAddTraits(.isHeader)
+            if !savesScores {
+                Text("로그인하면 완료한 판의 점수가 저장돼요.")
+                    .umcTypography(.calloutRegular)
+            } else if !records.hasScores {
+                Text("한 판을 끝내면 최고·누적 점수와 최근 기록이 쌓여요.")
+                    .umcTypography(.calloutRegular)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: UMCSpacing.value24) { scores }
+                    VStack(alignment: .leading, spacing: UMCSpacing.value12) { scores }
+                }
+            }
+        }
+        .foregroundStyle(paper.muted)
+    }
+
+    @ViewBuilder
+    private var scores: some View {
+        score("최고 점수", value: Text("\(records.best, format: .number)점"))
+        score("누적 점수", value: Text("\(records.total, format: .number)점"))
+        let recent = records.recent.prefix(3)
+        score("최근 기록", value: recent.isEmpty
+            ? Text("아직 없어요")
+            : Text(recent.map { "\($0.formatted())점" }.joined(separator: ", ")))
+    }
+
+    private func score(_ label: LocalizedStringKey, value: Text) -> some View {
+        VStack(alignment: .leading, spacing: UMCSpacing.value4) {
+            Text(label).umcTypography(.calloutRegular)
+            value.umcTypography(.title3Bold).monospacedDigit().foregroundStyle(paper.ink)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

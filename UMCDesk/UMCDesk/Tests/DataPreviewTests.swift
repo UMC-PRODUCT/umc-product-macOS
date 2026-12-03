@@ -128,6 +128,26 @@ struct DataPreviewTests {
         #expect(session.support.tickets.contains { !$0.belongsToCurrentUser })
     }
 
+    @Test func homeDashboardSeparatesPopulatedAndEmptyPreviewSessions() async throws {
+        let populated = DataPreviewSession()
+        let empty = DataPreviewSession(isEmpty: true)
+        let month = try #require(Calendar.current.dateInterval(of: .month, for: .now))
+
+        #expect(try await populated.account.home.schedules(in: month).count >= 2)
+        #expect(try await empty.account.home.schedules(in: month).isEmpty)
+
+        let first = try await populated.account.home.notifications(cursor: nil)
+        #expect(first.items.map(\.id) == ["551", "550", "549"])
+        let cursor = try #require(first.nextCursor)
+        let next = try await populated.account.home.notifications(cursor: cursor)
+        #expect(next.items.map(\.id) == ["548", "547"])
+        #expect(next.nextCursor == nil)
+
+        let emptyPage = try await empty.account.home.notifications(cursor: nil)
+        #expect(emptyPage.items.isEmpty)
+        #expect(emptyPage.nextCursor == nil)
+    }
+
     @Test func emptyWorkspaceLoadsFeatureListsAndCanCreateContent() async throws {
         let session = DataPreviewSession(isEmpty: true)
         let account = session.account

@@ -10,30 +10,14 @@ import Testing
 
 @testable import HomePresentation
 
-@Test @MainActor func promotesOnlyConfirmedItemsAfterAnEmptySchedule() {
-    let model = HomeViewModel(DeskFixture())
-    model.project = .loaded("프로젝트")
-    model.notice = .loaded("공지")
-    #expect(model.focus == .schedule)
-    model.schedule = .failed(URLError(.badServerResponse))
-    #expect(model.focus == .schedule)
-    model.schedule = .loaded(nil)
-    #expect(model.focus == .project)
-    model.project = .loading
-    #expect(model.focus == .schedule)
-    model.project = .failed(URLError(.badServerResponse))
-    #expect(model.focus == .schedule)
-    model.project = .loaded(nil)
-    #expect(model.focus == .notice)
-    model.notice = .loaded(nil)
-    #expect(model.focus == .empty)
+@Test func calendarAndArchiveUseTheAvailableContentWidth() {
+    #expect(DeskCardLayout.Arrangement(width: 759) == .stack)
+    #expect(DeskCardLayout.Arrangement(width: 760) == .columns)
 }
 
-@Test func layoutUsesTheAvailableContentWidth() {
-    #expect(DeskCardLayout.Arrangement(width: 619) == .stack)
-    #expect(DeskCardLayout.Arrangement(width: 620) == .rows)
-    #expect(DeskCardLayout.Arrangement(width: 959) == .rows)
-    #expect(DeskCardLayout.Arrangement(width: 960) == .columns)
+@Test func shortcutsStackBelowThreeEqualColumns() {
+    #expect(DeskCardLayout.Arrangement(width: 527, columns: .shortcuts) == .stack)
+    #expect(DeskCardLayout.Arrangement(width: 528, columns: .shortcuts) == .columns)
 }
 
 @Test @MainActor func readyScheduleAppearsWhileNoticeRefreshIsPending() async throws {
@@ -62,6 +46,10 @@ private actor DeskFixture: HomeRepository {
 
     func profile() async throws -> HomeProfile { HomeProfile(id: "1", nickname: "회원") }
     func schedule() async throws -> HomeSchedule? { HomeSchedule(name: "일정", startsAt: .now) }
+    func schedules(in interval: DateInterval) async throws -> [HomeCalendarSchedule] { [] }
+    func notifications(cursor: String?) async throws -> HomeNotificationPage {
+        HomeNotificationPage(items: [], nextCursor: nil)
+    }
     func project() async throws -> String? { nil }
     func notice() async throws -> String? {
         if !released { await withCheckedContinuation { waiter = $0 } }

@@ -75,6 +75,8 @@ struct DeskPreviewWorkData {
         case "/api/v2/schedules/me":
             return schedules(from: query("from"), to: query("to"),
                              tracked: query("isAttendanceRequired") == "true")
+        case "/api/v1/notifications":
+            return notifications(cursor: query("cursor"))
         case "/api/v2/schedules/capabilities":
             return ["canCreateSchedule": true, "canCreateAttendanceRequiredSchedule": true,
                     "maxParticipantCount": "50"] as Row
@@ -150,6 +152,31 @@ struct DeskPreviewWorkData {
                         ["challengerId": member.id, "gisuId": "10", "gisu": "10", "part": member.part]
                     ]] as Row
         }
+    }
+
+    private func notifications(cursor: String?) -> Row {
+        guard includesSamples else {
+            return ["content": [Row](), "nextCursor": NSNull(), "hasNext": false]
+        }
+        let samples = [
+            ("551", "프로젝트 공유회 일정", "공유회 일정과 발표 순서를 확인해 주세요."),
+            ("550", "웹 파트 코드 리뷰", "리뷰 전에 팀 문서에 링크를 모아 주세요."),
+            ("549", "중간 발표 리허설", "세미나실에서 발표 장비를 점검해요."),
+            ("548", "주간 워크북 안내", "워크북과 제출 기한을 확인해 주세요."),
+            ("547", "스터디 회고", "다음 주에 이어갈 주제를 정리해 주세요.")
+        ]
+        let offset = cursor.flatMap { id in samples.firstIndex { $0.0 == id } }.map { $0 + 1 } ?? 0
+        let remaining = samples.indices.dropFirst(offset)
+        let page = remaining.prefix(3)
+        let hasNext = remaining.count > page.count
+        let content: [Row] = page.map { index in
+            let (id, title, body) = samples[index]
+            let date = anchor.addingTimeInterval(-3600 * Double(index + 1))
+            return ["notificationId": id, "title": title, "body": body,
+                    "createdAt": date.ISO8601Format()]
+        }
+        let nextCursor: Any = hasNext ? content.last?["notificationId"] ?? NSNull() : NSNull()
+        return ["content": content, "nextCursor": nextCursor, "hasNext": hasNext]
     }
 
     private mutating func mutate(path: String, request: URLRequest) -> Any? {

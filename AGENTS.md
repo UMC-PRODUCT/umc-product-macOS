@@ -17,6 +17,14 @@ UMC Desk는 UMC 활동과 운영 업무를 지원하는 SwiftUI 기반 macOS 앱
    기존 문서의 제목·양식과 보관함 `CLAUDE.md`의 템플릿 규칙을 따른다.
    보관함을 열 수 없으면 그 사실과 갱신 대상을 보고하고 [이관 시점 기록](https://github.com/UMC-PRODUCT/umc-product-macOS/tree/f10e5f059cbbb6d40ff9e6da24cdebb0175a74b6/docs)과 작업 소스를 확인한다.
 
+홈 대시보드를 변경할 때는 문서 지도에 연결한 **홈 대시보드 기능 설계와 구현 지시**와
+**홈 대시보드 디자인 명세**를 먼저 최신화한다. 에이전트에게 두 원본 경로, 변경할 파일과
+유지할 계약, 화면 상태·검증·완료 기준을 전달한 뒤 구현한다. 구현 중 달라진 결정과 PR의
+실제 검증 결과를 같은 작업에서 두 명세와 문서 지도에 반영한다.
+macOS UI 작업은 보관함의 **macOS 화면 디자인 원칙과 검수 기준**에서 정렬·버튼·이미지 비중·
+상태 전환 기준을 확인한다. 작업에 맞춰 macOS 컨트롤·SwiftUI·모션 스킬을 선택하고
+Light/Dark·좁은 창·확대 글꼴·동작 줄이기에서 변경한 화면을 검수한다.
+
 ## 아키텍처 한눈에
 
 - **macOS Figma 기준 파일**: https://www.figma.com/design/kM8a1siXgusAVRRgyUZ15U/UMC-Mac-OS
