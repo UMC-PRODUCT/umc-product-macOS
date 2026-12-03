@@ -46,6 +46,92 @@ struct HomeDashboardTests {
         #expect(model.agenda.map(\.id) == [nextDay.id])
     }
 
+    @Test func briefingPrefersAnOngoingScheduleUntilItsEnd() throws {
+        let overnight = schedule("overnight", date(2, 28, 23), date(3, 1, 2))
+        let ongoing = schedule("overlap", date(3, 1, 1), date(3, 1, 3))
+        let next = schedule("next", date(3, 1, 4), date(3, 1, 5))
+        let briefing = try #require(HomeBriefing(
+            date: date(3, 1), now: date(3, 1, 2), calendar: calendar,
+            schedules: [next, overnight, ongoing]
+        ))
+
+        #expect(briefing.primary?.id == "overlap")
+        #expect(briefing.following(overnight)?.id == "next")
+        #expect(briefing.range(for: overnight).lowerBound == date(3, 1))
+        #expect(briefing.range(for: overnight).upperBound == date(3, 1, 2))
+    }
+
+    @Test func orbitGroupsEveryOverlappingStartWithoutDroppingSchedules() throws {
+        let overlapping = (0..<7).map { index in
+            schedule("shared-\(index)", date(3, 1, 10), date(3, 1, 11))
+        }
+        let nearby = schedule("nearby", date(3, 1, 10).addingTimeInterval(15 * 60), date(3, 1, 11))
+        let afternoon = schedule("afternoon", date(3, 1, 14), date(3, 1, 15))
+        let briefing = try #require(HomeBriefing(
+            date: date(3, 1), now: date(3, 1, 10), calendar: calendar,
+            schedules: [afternoon, nearby] + overlapping.reversed()
+        ))
+
+        #expect(briefing.markerGroups == [
+            ["shared-0", "shared-1", "shared-2", "shared-3", "shared-4", "shared-5", "shared-6",
+             "nearby"], ["afternoon"]
+        ])
+        #expect(briefing.following(afternoon) == nil)
+    }
+
+    @Test func nearbyMarkersDoNotAbsorbEveryLaterStartThroughAChain() throws {
+        let first = date(3, 1, 8)
+        let schedules = (0..<5).map { index in
+            let start = first.addingTimeInterval(Double(index) * 1_800)
+            return schedule("slot-\(index)", start, start.addingTimeInterval(900))
+        }
+        let briefing = try #require(HomeBriefing(
+            date: first, now: first, calendar: calendar, schedules: schedules
+        ))
+
+        #expect(briefing.markerGroups == [["slot-0", "slot-1"], ["slot-2", "slot-3"], ["slot-4"]])
+    }
+
+    @Test func briefingDistinguishesCompletedTodayFromAnotherDate() throws {
+        let morning = schedule("morning", date(3, 1, 8), date(3, 1, 9))
+        let today = try #require(HomeBriefing(
+            date: date(3, 1), now: date(3, 1, 13), calendar: calendar, schedules: [morning]
+        ))
+        let previousDay = try #require(HomeBriefing(
+            date: date(3, 1), now: date(3, 2), calendar: calendar, schedules: [morning]
+        ))
+
+        #expect(today.isToday)
+        #expect(today.primary == nil)
+        #expect(!previousDay.isToday)
+        #expect(previousDay.primary?.id == "morning")
+    }
+
+    @Test func briefingClipsTheOrbitToTheActualLocalDay() throws {
+        let overnight = schedule("overnight", date(3, 8, 23), date(3, 9, 2))
+        let briefing = try #require(HomeBriefing(
+            date: date(3, 8), now: date(3, 8, 1), calendar: calendar, schedules: [overnight]
+        ))
+
+        #expect(briefing.scale.start == date(3, 8, 1))
+        #expect(briefing.scale.end == date(3, 9))
+        #expect(briefing.range(for: overnight).upperBound == date(3, 9))
+    }
+
+    @Test func midnightTracksTodayUntilTheMemberBrowsesAnotherDate() {
+        let model = HomeDashboardModel(DashboardFixture(), calendar: calendar, today: date(3, 31))
+        model.advanceToday(to: date(4, 1))
+
+        #expect(model.selectedDate == date(4, 1))
+        #expect(model.month == date(4, 1))
+
+        model.select(date(3, 31))
+        model.advanceToday(to: date(4, 2))
+
+        #expect(model.selectedDate == date(3, 31))
+        #expect(model.month == date(3, 1))
+    }
+
     @Test func aLateMonthCannotOverwriteTheDisplayedMonth() async {
         let firstMonth = date(3, 1)
         let suspended = PendingResponse<[HomeCalendarSchedule]>()

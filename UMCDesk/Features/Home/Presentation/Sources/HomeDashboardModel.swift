@@ -14,6 +14,7 @@ final class HomeDashboardModel {
     private let repository: any HomeRepository
     let calendar: Calendar
 
+    private(set) var today: Date
     private(set) var month: Date
     private(set) var selectedDate: Date
     private(set) var schedules: Loadable<[Date: [HomeCalendarSchedule]]> = .idle
@@ -27,10 +28,14 @@ final class HomeDashboardModel {
     @ObservationIgnored private var pageRequest: UUID?
     @ObservationIgnored private var visitedCursors: Set<String> = []
 
-    init(_ repository: any HomeRepository, calendar: Calendar = .current, today: Date = .now) {
+    init(
+        _ repository: any HomeRepository, calendar: Calendar = .autoupdatingCurrent,
+        today: Date = .now
+    ) {
         self.repository = repository
         self.calendar = calendar
         let startOfToday = calendar.startOfDay(for: today)
+        self.today = startOfToday
         selectedDate = startOfToday
         month = calendar.dateInterval(of: .month, for: today)?.start ?? startOfToday
     }
@@ -73,6 +78,14 @@ final class HomeDashboardModel {
             schedules = .idle
         }
         selectedDate = date
+    }
+
+    func advanceToday(to now: Date) {
+        let day = calendar.startOfDay(for: now)
+        guard day != today else { return }
+        let followsToday = selectedDate == today
+        today = day
+        if followsToday { select(day) }
     }
 
     func moveMonth(by offset: Int) {
@@ -155,5 +168,70 @@ final class HomeDashboardModel {
         var ids = Set<String>()
         return items.filter { ids.insert($0.id).inserted }
             .sorted { $0.createdAt > $1.createdAt }
+    }
+}
+
+struct HomeBriefing {
+    let now: Date
+    let calendar: Calendar
+    let day: DateInterval
+    let scale: DateInterval
+    let schedules: [HomeCalendarSchedule]
+
+    init?(date: Date, now: Date, calendar: Calendar, schedules: [HomeCalendarSchedule]) {
+        guard let day = calendar.dateInterval(of: .day, for: date),
+              let morning = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: date),
+              let evening = calendar.date(bySettingHour: 20, minute: 0, second: 0, of: date)
+        else { return nil }
+        self.day = day
+        self.now = now
+        self.calendar = calendar
+        self.schedules = schedules.sorted {
+            $0.startsAt == $1.startsAt ? $0.id < $1.id : $0.startsAt < $1.startsAt
+        }
+
+        let earliest = min(morning, schedules.map(\.startsAt).min() ?? morning)
+        let latest = max(evening, schedules.map(\.endsAt).max() ?? evening,
+                         schedules.map(\.startsAt).max() ?? evening)
+        let nowHour = if now >= day.start && now < day.end {
+            calendar.dateInterval(of: .hour, for: now)
+        } else {
+            nil as DateInterval?
+        }
+        scale = DateInterval(start: max(day.start, min(earliest, nowHour?.start ?? earliest)),
+                             end: min(day.end, max(latest, nowHour?.end ?? latest)))
+    }
+
+    var isToday: Bool { now >= day.start && now < day.end }
+
+    var primary: HomeCalendarSchedule? {
+        guard isToday else { return schedules.first }
+        return schedules.first { $0.endsAt > now || $0.startsAt >= now }
+    }
+
+    var markerGroups: [[String]] {
+        var groups: [[String]] = []
+        var groupStart: Date?
+        for item in schedules {
+            let start = range(for: item).lowerBound
+            if let groupStart, start.timeIntervalSince(groupStart) < scale.duration * 0.08 {
+                groups[groups.count - 1].append(item.id)
+            } else {
+                groups.append([item.id])
+                groupStart = start
+            }
+        }
+        return groups
+    }
+
+    func following(_ selected: HomeCalendarSchedule) -> HomeCalendarSchedule? {
+        schedules.first { item in
+            item.id != selected.id && item.startsAt >= max(selected.startsAt, selected.endsAt)
+        }
+    }
+
+    func range(for item: HomeCalendarSchedule) -> ClosedRange<Date> {
+        let start = min(day.end, max(day.start, item.startsAt))
+        return start...min(day.end, max(start, item.endsAt))
     }
 }

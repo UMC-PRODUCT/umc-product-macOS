@@ -17,7 +17,6 @@ public enum HomeDestination {
 
 @MainActor @Observable
 final class HomeViewModel {
-    var profile: HomeProfile?
     var schedule: Loadable<HomeSchedule?> = .idle
     var notice: Loadable<String?> = .idle
     var project: Loadable<String?> = .idle
@@ -29,15 +28,10 @@ final class HomeViewModel {
         schedule = refreshing(schedule)
         notice = refreshing(notice)
         project = refreshing(project)
-        async let identity: Void = loadProfile()
         async let schedules: Void = read(repository.schedule) { self.schedule = $0 }
         async let notices: Void = read(repository.notice) { self.notice = $0 }
         async let projects: Void = read(repository.project) { self.project = $0 }
-        _ = await (identity, schedules, notices, projects)
-    }
-
-    private func loadProfile() async {
-        if let value = try? await repository.profile(), !Task.isCancelled { profile = value }
+        _ = await (schedules, notices, projects)
     }
 
     private func refreshing<Value>(_ state: Loadable<Value>) -> Loadable<Value> {
@@ -58,9 +52,9 @@ final class HomeViewModel {
 
 fileprivate enum Constants {
     static let arcadeColumnMinimum: CGFloat = 400
-    static let artworkWidth: CGFloat = 128
+    static let artworkWidth: CGFloat = 92
     static let artworkAspect: CGFloat = 16.0 / 9.0
-    static let actionHeight: CGFloat = 34
+    static let actionHeight: CGFloat = 30
     static let hoverDuration: TimeInterval = 0.16
     static let pressDuration: TimeInterval = 0.12
 }
@@ -134,6 +128,12 @@ private struct HomeWorkspace: View {
     @State private var returningGame: GameSession?
     @State private var dockSnapshot: (owner: DockRecordStore, records: DockRecords)?
     @FocusState private var focusedGame: ArcadeGame?
+    @FocusState private var briefingFocus: HomeBriefingFocus?
+    @AccessibilityFocusState private var briefingAccessibilityFocus: HomeBriefingFocus?
+    @State private var briefingReturn: HomeBriefingFocus?
+    @State private var briefingSelection: (id: String, origin: HomeBriefingFocus)?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.umcBodyTextScale) private var bodyScale
     private let recordStore: DockRecordStore
     @State private var reload = UUID()
     @State private var scheduleReload = UUID()
@@ -214,22 +214,49 @@ private struct HomeWorkspace: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: UMCSpacing.value24) {
-                    homeHeader
-                    DeskCardLayout {
-                        HomeCalendarPanel(model: dashboard, paper: paper) { scheduleReload = UUID() }
+                    briefing(in: proxy)
+                    DeskCardLayout(
+                        prefersStack: typeSize.isAccessibilitySize || bodyScale >= 1.2
+                    ) {
+                        HomeCalendarPanel(
+                            model: dashboard, paper: paper, selectedID: briefingSelection?.id,
+                            focus: $briefingFocus, accessibilityFocus: $briefingAccessibilityFocus,
+                            select: { id in
+                                openBriefing(id, from: .agenda(id))
+                                proxy.scrollTo("home.briefing", anchor: .top)
+                            },
+                            retry: { scheduleReload = UUID() }
+                        )
                         HomeNotificationOverview(model: dashboard, paper: paper) {
                             notificationReload = UUID()
                         }
+                        Rectangle().fill(paper.muted.opacity(contrast == .increased ? 0.65 : 0.18))
+                            .accessibilityHidden(true)
                     }
-                    HomeWorkSummary(model: model, paper: paper, onOpen: onOpen)
+                    Divider().accessibilityHidden(true)
                     arcade
                     dockScoreSection
+                    HomeWorkSummary(model: model, paper: paper, onOpen: onOpen)
                 }
                 .frame(maxWidth: 1120)
                 .padding(UMCSpacing.value24)
                 .frame(maxWidth: .infinity)
                 .transformEnvironment(\.umcFontDesign) { design in
                     if design == nil { design = .default }
+                }
+            }
+            .onChange(of: dashboard.selectedDate) {
+                briefingSelection = nil
+                briefingReturn = nil
+            }
+            .onChange(of: briefingSelection?.id) { _, id in
+                if id != nil {
+                    briefingFocus = .action
+                    briefingAccessibilityFocus = .schedule
+                } else if let origin = briefingReturn {
+                    briefingFocus = origin
+                    briefingAccessibilityFocus = origin
+                    briefingReturn = nil
                 }
             }
             .task(id: returningGame?.id) {
@@ -241,24 +268,45 @@ private struct HomeWorkspace: View {
         }
     }
 
-    private var homeHeader: some View {
-        HStack {
-            Text(model.profile.map { "안녕, " + $0.nickname + "." } ?? "나만의 공간")
-                .umcTypography(.largeTitle2Bold)
-                .foregroundStyle(paper.ink)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            Button {
-                refresh()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 19, weight: .medium))
-                    .frame(width: 32, height: 32).contentShape(.rect)
+    private func briefing(in proxy: ScrollViewProxy) -> some View {
+        TimelineView(.everyMinute) { context in
+            if let briefing = HomeBriefing(
+                date: dashboard.selectedDate, now: context.date, calendar: dashboard.calendar,
+                schedules: dashboard.agenda
+            ) {
+                HomeScheduleBriefing(
+                    model: dashboard, briefing: briefing, paper: paper,
+                    selectedID: briefingSelection?.id, focus: $briefingFocus,
+                    accessibilityFocus: $briefingAccessibilityFocus, select: openBriefing,
+                    close: { closeBriefing(in: proxy) }, refresh: refresh,
+                    retry: { scheduleReload = UUID() }
+                )
+                .id("home.briefing")
+                .onExitCommand {
+                    if briefingSelection != nil { closeBriefing(in: proxy) }
+                }
+                .onChange(of: dashboard.calendar.startOfDay(for: context.date), initial: true) {
+                    dashboard.advanceToday(to: context.date)
+                }
+                .onChange(of: briefing.schedules.map(\.id)) { _, ids in
+                    if let selection = briefingSelection, !ids.contains(selection.id) {
+                        briefingSelection = nil
+                    }
+                }
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("새로고침")
-            .accessibilityIdentifier("home.refresh")
-            .help("새로고침")
+        }
+    }
+
+    private func openBriefing(_ id: String, from origin: HomeBriefingFocus) {
+        briefingSelection = (id, origin)
+    }
+
+    private func closeBriefing(in proxy: ScrollViewProxy) {
+        guard let selection = briefingSelection else { return }
+        briefingReturn = selection.origin
+        briefingSelection = nil
+        if case .agenda = selection.origin {
+            proxy.scrollTo(selection.origin, anchor: .center)
         }
     }
 
@@ -275,8 +323,8 @@ private struct HomeWorkspace: View {
 
     private var arcade: some View {
         VStack(alignment: .leading, spacing: UMCSpacing.value12) {
-            Text("홈 아케이드")
-                .umcTypography(.largeTitle3Bold)
+            Label("홈 아케이드", systemImage: "gamecontroller")
+                .umcTypography(.title2Bold)
                 .foregroundStyle(paper.ink)
                 .accessibilityAddTraits(.isHeader)
             ArcadeCardLayout {
@@ -287,20 +335,22 @@ private struct HomeWorkspace: View {
     }
 
     private func arcadeCard(_ game: ArcadeGame) -> some View {
-        ArcadeGameCard(paper: paper, game: game, focus: $focusedGame) {
+        ArcadeGameCard(paper: paper, game: game, best: dockRecords.best, focus: $focusedGame) {
             gameSession = GameSession(game: game, owner: recordStore)
         }
         .id(game)
     }
 
+    private var dockRecords: DockRecords {
+        if let dockSnapshot, dockSnapshot.owner == recordStore { return dockSnapshot.records }
+        return DockRecords()
+    }
+
     private var dockScoreSection: some View {
-        let records = if let dockSnapshot, dockSnapshot.owner == recordStore {
-            dockSnapshot.records
-        } else {
-            DockRecords()
-        }
-        return DockScoreSummary(
-            paper: paper, records: records, savesScores: recordStore.memberID?.isEmpty == false
+        DockScoreSummary(
+            paper: paper,
+            records: dockRecords,
+            savesScores: recordStore.memberID?.isEmpty == false
         )
         .padding(UMCSpacing.value20)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -364,6 +414,7 @@ private struct ArcadeCardLayout: Layout {
 private struct ArcadeGameCard: View {
     let paper: DeskPaper
     let game: ArcadeGame
+    let best: Int
     let focus: FocusState<ArcadeGame?>.Binding
     let play: () -> Void
     @State private var hovered = false
@@ -386,32 +437,28 @@ private struct ArcadeGameCard: View {
         Button(action: play) {
             HStack(spacing: UMCSpacing.value12) {
                 artwork
-                VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: UMCSpacing.value4) {
-                        Text(game.title)
-                            .umcTypography(.title2Bold)
-                            .foregroundStyle(paper.ink)
-                        Text(game.goal)
-                            .umcTypography(.headlineRegular)
-                            .foregroundStyle(paper.muted)
-                    }
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: UMCSpacing.value8)
-                    Label(game.action, systemImage: game.actionIcon)
-                        .umcTypography(.headlineBold)
-                        .padding(.horizontal, UMCSpacing.value16)
-                        .padding(.vertical, UMCSpacing.value4)
-                        .frame(minHeight: Constants.actionHeight)
-                        .foregroundStyle(actionText)
-                        .background(actionFill, in: .rect(cornerRadius: UMCRadius.value8))
+                VStack(alignment: .leading, spacing: UMCSpacing.value4) {
+                    Text(game.title)
+                        .umcTypography(.title3Bold)
+                        .foregroundStyle(paper.ink)
+                    (game == .dock && best > 0
+                        ? briefingText("내 최고 점수 \(best.formatted())점") : Text(game.goal))
+                        .umcTypography(.calloutRegular)
+                        .foregroundStyle(paper.muted)
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: game.actionIcon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(actionText)
+                    .frame(width: Constants.actionHeight, height: Constants.actionHeight)
+                    .background(actionFill, in: .circle)
+                    .accessibilityHidden(true)
             }
-            .padding(UMCSpacing.value16)
+            .padding(UMCSpacing.value8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background {
-                shape.fill(paper.panel)
+                shape.fill(paper.panel.opacity(hovered ? 1 : 0))
                     .overlay {
                         shape.fill(paper.mint.opacity(hovered ? 0.45 : 0))
                             .animation(hoverAnimation, value: hovered)
@@ -432,12 +479,13 @@ private struct ArcadeGameCard: View {
         }
         .accessibilityLabel(game.voiceOverLabel)
         .accessibilityHint(game.goal)
+        .help(Text(game.action))
     }
 
     private var outlineOpacity: Double {
         if focused { return 1 }
         if hovered || contrast == .increased { return 0.72 }
-        return 0.18
+        return 0
     }
 
     private var artwork: some View {

@@ -58,9 +58,7 @@ struct HomeNotificationOverview: View {
                     .padding(.top, UMCSpacing.value8)
             }
         }
-        .padding(UMCSpacing.value20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background { DeskPanelSurface(paper: paper) }
         .sheet(item: $archive) { selection in
             HomeNotificationArchive(
                 model: model, initialNotificationID: selection.notificationID, retry: retry

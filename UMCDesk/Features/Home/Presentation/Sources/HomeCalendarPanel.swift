@@ -11,28 +11,36 @@ import SwiftUI
 struct HomeCalendarPanel: View {
     let model: HomeDashboardModel
     let paper: DeskPaper
+    let selectedID: String?
+    let focus: FocusState<HomeBriefingFocus?>.Binding
+    let accessibilityFocus: AccessibilityFocusState<HomeBriefingFocus?>.Binding
+    let select: (String) -> Void
     let retry: () -> Void
 
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.umcBodyTextScale) private var bodyScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var dayHeight = 30.0
     @FocusState private var focusedDay: Date?
 
     var body: some View {
         VStack(alignment: .leading, spacing: UMCSpacing.value8) {
-            DeskPanelHeader(title: "내 일정", paper: paper) { monthControls }
-            month
-            calendarGrid
-            Rectangle()
-                .fill(paper.muted.opacity(0.23))
-                .frame(height: 1)
-                .accessibilityHidden(true)
-            HomeCalendarAgenda(model: model, paper: paper, retry: retry)
+            DeskPanelHeader(title: "캘린더", paper: paper) { monthControls }
+            DeskCardLayout(
+                columns: .calendar, prefersStack: typeSize.isAccessibilitySize || bodyScale >= 1.2
+            ) {
+                VStack(alignment: .leading, spacing: UMCSpacing.value4) {
+                    month
+                    calendarGrid
+                }
+                HomeCalendarAgenda(model: model, paper: paper, selectedID: selectedID,
+                                   focus: focus, accessibilityFocus: accessibilityFocus,
+                                   select: select, retry: retry)
+            }
         }
         .foregroundStyle(paper.ink)
-        .padding(UMCSpacing.value20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background { DeskPaperSurface(paper: paper, showsCalendar: false) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home.calendar")
     }
@@ -45,7 +53,7 @@ struct HomeCalendarPanel: View {
 
     private var monthControls: some View {
         HStack(spacing: UMCSpacing.value4) {
-            Button("오늘") { model.select(.now) }
+            Button("오늘") { model.select(model.today) }
                 .buttonStyle(
                     DeskButtonStyle(paper: paper, surface: .action, hasControlBackdrop: true)
                 )
@@ -93,7 +101,7 @@ struct HomeCalendarPanel: View {
 
     private func dayButton(_ day: Date) -> some View {
         let selected = model.calendar.isDate(day, inSameDayAs: model.selectedDate)
-        let today = model.calendar.isDateInToday(day)
+        let today = day == model.today
         let scheduled = model.hasSchedule(on: day)
         let dayNumber = model.calendar.component(.day, from: day)
         let focus = focusedDay == day
@@ -108,7 +116,7 @@ struct HomeCalendarPanel: View {
                     .frame(width: 4, height: 4)
             }
             .foregroundStyle(selected ? paper.buttonText : paper.ink)
-            .frame(minWidth: 36, minHeight: dayHeight)
+            .frame(minWidth: 25, minHeight: dayHeight)
             .background {
                 RoundedRectangle(cornerRadius: UMCRadius.value6)
                     .fill(selected ? paper.button : .clear)
@@ -151,6 +159,10 @@ struct HomeCalendarPanel: View {
 private struct HomeCalendarAgenda: View {
     let model: HomeDashboardModel
     let paper: DeskPaper
+    let selectedID: String?
+    let focus: FocusState<HomeBriefingFocus?>.Binding
+    let accessibilityFocus: AccessibilityFocusState<HomeBriefingFocus?>.Binding
+    let select: (String) -> Void
     let retry: () -> Void
     @Environment(\.locale) private var locale
 
@@ -171,17 +183,36 @@ private struct HomeCalendarAgenda: View {
                         .umcTypography(.headlineRegular)
                 } else {
                     ForEach(model.agenda) { item in
-                        ViewThatFits(in: .horizontal) {
-                            HStack(alignment: .firstTextBaseline, spacing: UMCSpacing.value12) {
-                                time(item)
-                                title(item)
+                        Divider().accessibilityHidden(true)
+                        Button { select(item.id) } label: {
+                            HStack(spacing: UMCSpacing.value8) {
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(
+                                        alignment: .firstTextBaseline, spacing: UMCSpacing.value8
+                                    ) {
+                                        time(item)
+                                        title(item)
+                                    }
+                                    VStack(alignment: .leading, spacing: UMCSpacing.value4) {
+                                        title(item)
+                                        time(item)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.forward")
+                                    .font(.system(size: 9, weight: .medium))
+                                    .accessibilityHidden(true)
                             }
-                            VStack(alignment: .leading, spacing: UMCSpacing.value4) {
-                                title(item)
-                                time(item)
-                            }
+                            .padding(.vertical, UMCSpacing.value4)
+                            .frame(minHeight: 28)
+                            .contentShape(.rect)
                         }
-                        .accessibilityElement(children: .combine)
+                        .buttonStyle(DeskButtonStyle(paper: paper, surface: .row))
+                        .focused(focus, equals: .agenda(item.id))
+                        .accessibilityFocused(accessibilityFocus, equals: .agenda(item.id))
+                        .id(HomeBriefingFocus.agenda(item.id))
+                        .accessibilityIdentifier("home.calendar.agenda.\(item.id)")
+                        .accessibilityAddTraits(selectedID == item.id ? .isSelected : [])
                     }
                 }
             case .failed:
@@ -197,7 +228,7 @@ private struct HomeCalendarAgenda: View {
     private func title(_ item: HomeCalendarSchedule) -> some View {
         Text(item.name)
             .umcTypography(.headlineBold)
-            .foregroundStyle(paper.ink)
+            .foregroundStyle(selectedID == item.id ? paper.button : paper.ink)
             .fixedSize(horizontal: false, vertical: true)
     }
 

@@ -10,14 +10,37 @@ import SwiftUI
 /// Home cards share their outer edges and stack when their contents need more room.
 struct DeskCardLayout: Layout {
     enum Columns {
-        case dashboard, shortcuts
+        case briefing, dashboard, calendar, shortcuts
 
-        var minimumWidth: CGFloat { self == .dashboard ? 760 : 528 }
-        var spacing: CGFloat { self == .dashboard ? UMCSpacing.value20 : UMCSpacing.value12 }
-        var fractions: [CGFloat] { self == .dashboard ? [0.57, 0.43] : [1.0 / 3, 1.0 / 3, 1.0 / 3] }
+        var minimumWidth: CGFloat {
+            switch self {
+            case .briefing: 680
+            case .dashboard: 760
+            case .calendar: 520
+            case .shortcuts: 528
+            }
+        }
+
+        var spacing: CGFloat {
+            switch self {
+            case .dashboard: UMCSpacing.value32
+            case .shortcuts: UMCSpacing.value12
+            default: UMCSpacing.value20
+            }
+        }
+
+        var fractions: [CGFloat] {
+            switch self {
+            case .briefing: [0.36, 0.64]
+            case .dashboard: [0.57, 0.43]
+            case .calendar: [0.53, 0.47]
+            case .shortcuts: [1.0 / 3, 1.0 / 3, 1.0 / 3]
+            }
+        }
     }
 
     var columns: Columns = .dashboard
+    var prefersStack = false
 
     enum Arrangement {
         case columns, stack
@@ -49,24 +72,36 @@ struct DeskCardLayout: Layout {
         }
 
         let fractions = columns.fractions
-        if Arrangement(width: width, columns: columns) == .columns,
-           subviews.count == fractions.count {
-            let contentWidth = width - CGFloat(subviews.count - 1) * spacing
+        let hasSeparator = columns == .dashboard && subviews.count == fractions.count + 1
+        let items = subviews.prefix(hasSeparator ? subviews.count - 1 : subviews.count)
+
+        if !prefersStack, Arrangement(width: width, columns: columns) == .columns,
+           items.count == fractions.count {
+            let contentWidth = width - CGFloat(items.count - 1) * spacing
             let widths = fractions.map { contentWidth * $0 }
-            let rowHeight = zip(subviews, widths).map { height($0, width: $1) }.max() ?? 0
+            let rowHeight = zip(items, widths).map { height($0, width: $1) }.max() ?? 0
             var left: CGFloat = 0
-            return widths.map { width in
+            var result = widths.map { width in
                 defer { left += width + spacing }
                 return CGRect(x: left, y: 0, width: width, height: rowHeight)
             }
+            if hasSeparator {
+                let x = widths[0] + spacing / 2
+                result.append(CGRect(x: x, y: 0, width: 1, height: rowHeight))
+            }
+            return result
         }
 
         var top: CGFloat = 0
-        return subviews.map { view in
+        var result = items.map { view in
             let height = height(view, width: width)
             defer { top += height + spacing }
             return CGRect(x: 0, y: top, width: width, height: height)
         }
+        if hasSeparator {
+            result.append(CGRect(x: 0, y: result[0].maxY + spacing / 2, width: width, height: 1))
+        }
+        return result
     }
 }
 
