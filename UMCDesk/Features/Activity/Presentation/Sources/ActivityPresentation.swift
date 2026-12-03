@@ -194,13 +194,12 @@ public struct ActivityView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("활동").umcTypography(.title2Bold)
-                ViewThatFits(in: .horizontal) {
-                    tabPicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
-                    tabPicker.pickerStyle(.menu)
-                }
-            }.padding(.horizontal, 24).padding(.vertical, 16)
+            ViewThatFits(in: .horizontal) {
+                tabPicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
+                tabPicker.pickerStyle(.menu)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {

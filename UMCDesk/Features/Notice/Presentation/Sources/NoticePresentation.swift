@@ -131,8 +131,10 @@ public struct NoticeBoardView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            toolbar
-            Divider()
+            if selection != nil {
+                readerToolbar
+                Divider()
+            }
             HStack(spacing: 0) {
                 if let id = selection {
                     if !readingLayout.isFullReader {
@@ -207,21 +209,17 @@ public struct NoticeBoardView: View {
         else if selection == id { selection = nil }
     }
 
-    private var toolbar: some View {
+    private var readerToolbar: some View {
         HStack {
-            if selection == nil {
-                Text("공지").umcTypography(.title1Bold).accessibilityAddTraits(.isHeader)
-            } else {
-                Button("공지 목록", systemImage: "list.bullet") {
-                    readingLayout.beginSelection()
-                    selection = nil
-                }
-                Button(
-                    readingLayout.isFullReader ? "분할 보기" : "전체 읽기",
-                    systemImage: readingLayout.isFullReader ? "sidebar.left" : "arrow.up.left.and.arrow.down.right"
-                ) {
-                    readingLayout.toggle()
-                }
+            Button("공지 목록", systemImage: "list.bullet") {
+                readingLayout.beginSelection()
+                selection = nil
+            }
+            Button(
+                readingLayout.isFullReader ? "분할 보기" : "전체 읽기",
+                systemImage: readingLayout.isFullReader ? "sidebar.left" : "arrow.up.left.and.arrow.down.right"
+            ) {
+                readingLayout.toggle()
             }
             Spacer()
         }
