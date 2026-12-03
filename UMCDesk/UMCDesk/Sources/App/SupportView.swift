@@ -614,16 +614,8 @@ private struct SupportAnswersView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         if !state.choosingSearch && state.search.isEmpty {
                             HStack(alignment: .center) {
-                                VStack(alignment: .leading, spacing: UMCSpacing.value4) {
-                                    Text("문의").inquiryFont(28, weight: .bold)
-                                        .accessibilityAddTraits(
-                                            .isHeader)
-                                    Group {
-                                        Text("서비스 이용 중 궁금한 점은 답변을 찾거나 UMC PRODUCT에 문의해 주세요.")
-                                            .foregroundStyle(
-                                                UMCColor.Semantic.textNeutralStrong800)
-                                    }
-                                }
+                                Text("서비스 이용 중 궁금한 점은 답변을 찾거나 UMC PRODUCT에 문의해 주세요.")
+                                    .foregroundStyle(UMCColor.Semantic.textNeutralStrong800)
                                 Spacer()
                                 if let compose {
                                     Button("문의하기") { compose(nil) }

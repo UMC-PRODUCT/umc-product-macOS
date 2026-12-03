@@ -52,7 +52,6 @@ private struct Board: View {
     var body: some View {
         HSplitView {
             VStack(alignment: .leading, spacing: UMCSpacing.value12) {
-                Text("커뮤니티").umcTypography(.title2Bold).accessibilityAddTraits(.isHeader)
                 UMCSearchField(AppLocalization.string("제목·본문 검색"), text: $query,
                                    accessibilityLabel: AppLocalization.string("게시글 검색"))
                     .onSubmit(selectResult)
