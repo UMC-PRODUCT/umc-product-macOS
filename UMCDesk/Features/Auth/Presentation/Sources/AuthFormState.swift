@@ -117,7 +117,7 @@ final class AuthViewModel {
     var onMemberRefresh: (@MainActor () async throws -> Void)?
     var notice: String?
     var isWorking = false
-    var hasCheckedStatus = false
+    private(set) var hasCheckedStatus = false
     var linkedCode = false
     var withdrew = false
     private(set) var isSigningIn = false
@@ -277,19 +277,33 @@ extension AuthViewModel {
         }
     }
 
-    func checkStatus() {
-        guard let repository else { return }
-        perform {
-            do {
-                let maintenance = try await repository.isInMaintenance()
-                self.hasCheckedStatus = true
-                if maintenance {
-                    self.navigate(to: .maintenance)
-                } else if self.screen == .maintenance || self.screen == .offline {
-                    self.navigate(to: self.entry.screen)
-                }
-            } catch {
-                self.navigate(to: .offline)
+    func checkStatus() async {
+        guard entry == .login, let repository, !isWorking, !Task.isCancelled else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let maintenance = try await repository.isInMaintenance()
+            try Task.checkCancellation()
+            hasCheckedStatus = true
+            if maintenance {
+                if screen != .maintenance { navigate(to: .maintenance) }
+            } else if screen == .maintenance || screen == .offline
+                        || screen == .statusCheckFailed {
+                navigate(to: entry.screen)
+            }
+        } catch {
+            let urlError = error as? URLError
+            guard !Task.isCancelled, !(error is CancellationError),
+                  urlError?.code != .cancelled else {
+                return
+            }
+            let networkError = error as? NetworkError
+                ?? urlError.flatMap(NetworkError.transientFailure(from:))
+            let failure: AuthScreen = networkError == .noNetwork ? .offline : .statusCheckFailed
+            if screen == .maintenance {
+                notice = failure.copy.title
+            } else if screen != failure {
+                navigate(to: failure)
             }
         }
     }

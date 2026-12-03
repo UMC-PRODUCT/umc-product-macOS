@@ -10,6 +10,7 @@ import SwiftUI
 
 enum AuthStatusIcon: CaseIterable {
     case offline
+    case statusCheckFailed
     case loginFailure
     case memberFailure
     case sessionExpired
@@ -25,6 +26,7 @@ enum AuthStatusIcon: CaseIterable {
     var systemName: String {
         switch self {
         case .offline: "wifi.exclamationmark"
+        case .statusCheckFailed: "exclamationmark.circle"
         case .loginFailure: "person.crop.circle.badge.xmark"
         case .memberFailure: "person.crop.circle.badge.exclamationmark"
         case .sessionExpired: "arrow.clockwise.circle"

@@ -154,19 +154,23 @@ struct NetworkClientTests {
         }
     }
 
-    @Test("갱신 중 네트워크가 끊기면 noNetwork를 throw하고 저장된 토큰은 유지한다")
-    func transportFailureKeepsSession() async {
+    @Test("갱신 중 인터넷 미연결과 연결 중단은 각각 재시도할 수 있고 토큰은 유지한다",
+          arguments: [(URLError.Code.notConnectedToInternet, NetworkError.noNetwork),
+                      (.networkConnectionLost, .connectionLost)])
+    func transportFailureKeepsSession(code: URLError.Code, expected: NetworkError) async {
         let store = MockTokenStore(accessToken: "OLD", refreshToken: "REFRESH")
         let refresh = MockTokenRefreshService(
-            behavior: .transportFailure(URLError(.notConnectedToInternet))
+            behavior: .transportFailure(URLError(code))
         )
         let client = makeClient(store: store, refresh: refresh)
 
         StubURLProtocol.handler = { _ in (Data(), 401, nil) }
 
-        await #expect(throws: NetworkError.noNetwork) {
+        await #expect(throws: expected) {
             _ = try await client.request(URLRequest(url: self.testURL))
         }
+        #expect(expected.isRetryable)
+        #expect(expected.severity == .warning)
 
         let clearCount = await store.clearCallCount
         let refreshToken = await store.refreshToken

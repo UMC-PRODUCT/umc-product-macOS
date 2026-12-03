@@ -77,7 +77,12 @@ private struct LoginResponse: Codable {
 extension LiveEmailLoginRepository: AuthFlowRepository {
     public func isInMaintenance() async throws -> Bool {
         let response: StatusResponse = try await request("/system/status")
-        return response.inMaintenance && response.current?.scope == "FULL"
+        guard response.inMaintenance else { return false }
+        switch response.current?.scope {
+        case "FULL": return true
+        case "PER_DOMAIN": return false
+        default: throw NetworkError.invalidResponse
+        }
     }
 
     public func schools() async throws -> [RegistrationSchool] {
