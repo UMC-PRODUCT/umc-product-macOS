@@ -7,19 +7,6 @@
 
 import Foundation
 
-public struct HomeProfile: Sendable {
-    public let id: String
-    public let nickname: String
-
-    public init(
-        id: String,
-        nickname: String
-    ) {
-        self.id = id
-        self.nickname = nickname
-    }
-}
-
 public struct HomeSchedule: Sendable {
     public let name: String
     public let startsAt: Date
@@ -73,7 +60,6 @@ public enum HomeNotificationError: Error, Equatable {
 }
 
 public protocol HomeRepository: Sendable {
-    func profile() async throws -> HomeProfile
     func schedule() async throws -> HomeSchedule?
     func schedules(in interval: DateInterval) async throws -> [HomeCalendarSchedule]
     func notifications(cursor: String?) async throws -> HomeNotificationPage
