@@ -208,7 +208,6 @@ struct DataPreviewTests {
     @Test func featureListsAndDetailsUseLocalTransport() async throws {
         let session = DataPreviewSession()
         let account = session.account
-        #expect(try await account.home.profile().id == account.memberID)
         #expect(try await account.home.schedule() != nil)
         #expect(try await account.home.notice() != nil)
         #expect(try await account.home.project() != nil)
@@ -267,7 +266,6 @@ struct DataPreviewTests {
     @Test func emptyWorkspaceLoadsFeatureListsAndCanCreateContent() async throws {
         let session = DataPreviewSession(isEmpty: true)
         let account = session.account
-        #expect(try await account.home.profile().id == account.memberID)
         #expect(try await account.home.schedule() == nil)
         #expect(try await account.home.notice() == nil)
         #expect(try await account.home.project() == nil)

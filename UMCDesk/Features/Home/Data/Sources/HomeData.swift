@@ -19,11 +19,6 @@ public struct LiveHomeRepository: HomeRepository {
         self.baseURL = baseURL
     }
 
-    public func profile() async throws -> HomeProfile {
-        let profile: ProfileDTO = try await request("api/v1/member/me")
-        return HomeProfile(id: profile.id, nickname: profile.nickname)
-    }
-
     public func schedule() async throws -> HomeSchedule? {
         let now = Date.now
         let today = Calendar.current.startOfDay(for: now)

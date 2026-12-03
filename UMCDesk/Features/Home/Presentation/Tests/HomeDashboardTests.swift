@@ -250,7 +250,6 @@ private struct DashboardFixture: HomeRepository {
         HomeNotificationPage(items: [], nextCursor: nil)
     }
 
-    func profile() async throws -> HomeProfile { HomeProfile(id: "1", nickname: "회원") }
     func schedule() async throws -> HomeSchedule? { nil }
     func schedules(in interval: DateInterval) async throws -> [HomeCalendarSchedule] {
         try await schedules(interval)

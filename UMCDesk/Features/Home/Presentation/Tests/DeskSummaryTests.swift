@@ -44,7 +44,6 @@ private actor DeskFixture: HomeRepository {
     private var released = false
     private var waiter: CheckedContinuation<Void, Never>?
 
-    func profile() async throws -> HomeProfile { HomeProfile(id: "1", nickname: "회원") }
     func schedule() async throws -> HomeSchedule? { HomeSchedule(name: "일정", startsAt: .now) }
     func schedules(in interval: DateInterval) async throws -> [HomeCalendarSchedule] { [] }
     func notifications(cursor: String?) async throws -> HomeNotificationPage {

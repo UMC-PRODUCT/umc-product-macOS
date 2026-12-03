@@ -12,15 +12,6 @@ import UMCFoundation
 
 @testable import HomeData
 
-@Test func profileReadsNumericAndStringIdentifiers() throws {
-    for id in ["123", "\"123\""] {
-        let data = Data("{\"id\":\(id),\"nickname\":\"테스트\"}".utf8)
-        let profile = try JSONDecoder().decode(ProfileDTO.self, from: data)
-        #expect(profile.id == "123")
-        #expect(profile.nickname == "테스트")
-    }
-}
-
 @Test func noticePageRequiresServerContentField() throws {
     let data = Data(#"{"content":[{"title":"합성 공지"}]}"#.utf8)
     let page = try JSONDecoder().decode(PageDTO<NoticeDTO>.self, from: data)
@@ -49,7 +40,6 @@ private final class HomeContractTransport: URLProtocol, @unchecked Sendable {
         let result: String
         var statusCode = 200
         switch url.path {
-        case "/api/v1/member/me": result = #"{"id":101,"nickname":"합성 회원"}"#
         case "/api/v1/gisu/active": result = #"{"gisuId":10}"#
         case "/api/v2/schedules/me":
             let tracked = query.contains(URLQueryItem(name: "isAttendanceRequired", value: "true"))
@@ -141,7 +131,6 @@ private func fixtureHome(host: String = "fixture.example.test") throws -> LiveHo
 
 @Test func homeCardsReadAuthenticatedCurrentMemberData() async throws {
     let home = try fixtureHome()
-    #expect(try await home.profile().nickname == "합성 회원")
     let schedule = try #require(try await home.schedule())
     #expect(schedule.name == "합성 발표")
     #expect(schedule.startsAt == (try Date.ISO8601FormatStyle().parse("2026-11-01T08:00:00.250Z")))

@@ -8,27 +8,6 @@
 import Foundation
 import UMCFoundation
 
-struct ProfileDTO: Codable {
-    let id: String
-    let nickname: String
-
-    private enum CodingKeys: String, CodingKey {
-        case id, nickname
-    }
-
-    init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        id = try values.decodeFlexibleString(forKey: .id)
-        nickname = try values.decode(String.self, forKey: .nickname)
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var values = encoder.container(keyedBy: CodingKeys.self)
-        try values.encode(id, forKey: .id)
-        try values.encode(nickname, forKey: .nickname)
-    }
-}
-
 struct ScheduleDTO: Codable {
     let id: String
     let name: String
