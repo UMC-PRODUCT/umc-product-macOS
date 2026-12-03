@@ -2,6 +2,57 @@
 
 UMC Desk는 UMC 활동과 운영 업무를 지원하는 SwiftUI 기반 macOS 앱이다.
 
+첫 구현은 Figma 시안을 기준으로 한다. 사용자가 앱을 검토한 뒤 지시한 개선은 해당 범위에서 기존 시안보다 우선한다.
+디자인 작업에서 필요한 기능이 현재 스킬에 없으면 `skills find`로 찾는다. 출처·원문·의존성을 확인한 뒤
+적합한 스킬을 **지금 작업하는 도구에** 설치하고(설치 명령은 아래 «도구별 지침»), 해당 작업에 적용한
+기준을 SecondBrain 스킬 가이드에 기록한다.
+
+## 도구별 지침 (Claude Code · Codex 공용)
+
+이 저장소의 에이전트 지침은 **`AGENTS.md` 한 파일**로 관리하고 Claude Code와 Codex가 같이 읽는다.
+`.claude/`·`.codex/`·`.agents/`는 `.gitignore` 대상이라 저장소에 커밋되는 지침은 이 파일뿐이다.
+따라서 규칙을 바꿀 때는 이 파일만 고치고, 도구 한쪽에만 맞춘 사본을 만들지 않는다.
+
+**아래 «절대 규칙»과 아키텍처·코딩 스타일·에러 처리·빌드·Git/PR·협업 규약은 도구와 무관하게 똑같이
+적용한다.** 도구마다 다른 것은 *위임·스킬·전역 규칙 파일의 위치*뿐이므로, 지금 쓰는 도구의 블록만
+골라 따르고 다른 블록은 무시한다.
+
+### Claude Code에서 작업할 때
+
+- 전 프로젝트 공통 규칙은 `~/.claude/CLAUDE.md`에 있다. 모델·effort 배정표와 SecondBrain 기록 규칙,
+  디자인 스킬 라우팅은 그 파일을 기준으로 한다.
+- 위임은 `Agent` 도구로 하고 호출마다 `model`·`effort`를 명시한다(`CLAUDE_CODE_SUBAGENT_MODEL=inherit`
+  때문에 생략하면 메인 세션 모델을 그대로 물려받는다). 역할 에이전트는 `~/.claude/agents/`의
+  `ios-architect`(설계·난제) · `jeong-ios-dev`(구현) · `jihoon-reviewer`(코드 리뷰) ·
+  `soyeon-ui-review`(디자인 시스템 감사) · `haeun-designer`(비주얼 방향) · `junho-pm`(이슈·PRD) ·
+  `seyoon-docs-writer`(문서)를 쓴다.
+- 프로젝트 스킬은 `.claude/skills/`에서 읽는다. 이슈·PR·배포는 `create-issue` · `create-pr` ·
+  `deploy-testflight` · `deploy-release` 스킬을 쓰고, 아래 Git 규약을 손으로 다시 적지 않는다.
+- 빌드·테스트는 `Bash`로 저장소 루트의 `make` 명령을 실행한다. macOS 앱이므로 iOS 시뮬레이터 도구는
+  쓰지 않는다.
+
+### Codex에서 작업할 때
+
+- 전 프로젝트 공통 규칙은 `~/.codex/AGENTS.md`에 있다. 모델·추론 강도 배정과 SecondBrain 기록 규칙,
+  디자인 스킬 라우팅은 그 파일을 기준으로 한다.
+- 위임할 때는 `fork_turns="none"`과 해당 작업의 `model`·`reasoning_effort`를 명시한다. 역할 고정
+  에이전트가 맞지 않으면 `default` 에이전트에 모델·강도와 역할 지침을 함께 전달한다.
+- 프로젝트 스킬은 `.agents/skills/`에서 읽는다(`.claude/skills/`가 같은 디렉터리를 심볼릭 링크로
+  가리키므로 두 도구가 같은 스킬을 공유한다). 이슈·PR·배포 스킬 이름은 Claude Code와 같다.
+- 빌드·테스트는 셸에서 저장소 루트의 `make` 명령을 실행한다.
+
+### 두 도구를 같이 쓸 때
+
+- 새 스킬은 두 도구에 함께 설치해 어긋나지 않게 한다:
+  `skills add <owner/repo> --skill <name> -a claude-code,codex -g -y`.
+  한쪽에만 설치했으면 그 사실과 설치한 도구를 보고한다.
+- 한 도구에서 정한 설계·결정·검증 결과는 **SecondBrain 문서 지도에 반영해** 다른 도구가 이어받게 한다.
+  대화 이력은 공유되지 않으므로, 문서에 남기지 않은 결정은 없는 것으로 취급한다.
+- 같은 이슈를 두 도구에서 동시에 작업하지 않는다. 브랜치·PR 규약(«절대 규칙» 9번)은 어느 도구로
+  작업하든 동일하다.
+- 보관함의 `저장소/docs/Codex/` 경로는 이관 당시의 폴더 이름이다. Codex 전용 문서가 아니라 두 도구가
+  같이 보는 개발 가이드이므로, 경로 이름 때문에 건너뛰지 않는다.
+
 ## 작업을 시작할 때
 
 1. SecondBrain의 [UMC Desk 문서 지도](obsidian://open?vault=SecondBrain&file=20_Notes%2Fumc%2FmacOS%2FUMC%20Desk%20GitHub%2FUMC%20Desk%20%EB%AC%B8%EC%84%9C%20%EC%A7%80%EB%8F%84.md)를 먼저 연다. 이 Mac의 보관함은
@@ -65,7 +116,8 @@ View ←→ ViewModel(@Observable) → UseCase(Protocol) → Repository → Data
 6. **Network Router에 인라인 딕셔너리 금지** — 파라미터는 Query/Body DTO로 캡슐화.
 7. **식별자에 의미 없는 숫자 접미사 금지** — `text1`/`btn2Color` 등 금지, 역할이 드러나는 이름 부여.
 8. **커밋·PR·이슈에 AI 작성 흔적(attribution) 절대 금지** — 커밋 메시지의 `Co-Authored-By` 라인,
-   PR·이슈 제목/본문의 `🤖 Generated with [Codex](...)` 푸터 등 AI가 작성했음을 드러내는 문구 일체 추가 금지.
+   PR·이슈 제목/본문의 `🤖 Generated with [Claude Code](...)`·`🤖 Generated with [Codex](...)` 푸터 등
+   AI가 작성했음을 드러내는 문구 일체 추가 금지. 어느 도구로 작업했는지도 적지 않는다.
 9. **작업 브랜치명은 `{타입}/{이슈번호}` — 이슈를 먼저 만들고 그 번호를 쓴다.**
    타입은 이슈 템플릿과 1:1로 맞춘다: `feat` · `bug` · `design` · `refac` · `docs` · `chore`.
    (예: `docs/1203`, `feat/1195`) 설명형 브랜치명(`docs/repo-rename-links` 등) 금지.
