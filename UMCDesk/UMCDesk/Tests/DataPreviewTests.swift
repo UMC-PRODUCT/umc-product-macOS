@@ -21,6 +21,26 @@ struct DataPreviewTests {
         return view.subviews.lazy.compactMap { trigger(in: $0) }.first
     }
 
+    /// The trigger of the tab that owns a window, looked up by its accessibility label.
+    private func tools(labeled titles: [String]) -> (window: NSWindow, frame: NSView, button: NSButton)? {
+        for window in NSApp.windows {
+            guard let frame = window.contentView?.superview, let button = trigger(in: frame),
+                  let label = button.accessibilityLabel(), titles.contains(label) else { continue }
+            return (window, frame, button)
+        }
+        return nil
+    }
+
+    /// Toolbars and their state land over several runloop turns, and a CI runner needs more of them.
+    private func settled(until ready: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !ready() {
+            if ContinuousClock.now >= deadline { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
+    }
+
     @Test func previewMenusShowTabToolsInBothDataModes() async throws {
         func menu(_ root: NSMenu, named names: [String]) -> NSMenu? {
             for item in root.items {
@@ -53,32 +73,26 @@ struct DataPreviewTests {
                 let destination = try #require(menu(preview, named: [tab, english, "Activities"]))
                 let mode = empty ? ["빈 상태", "Empty"] : ["데이터 있음", "With Data"]
                 try press(destination, named: mode)
-                try await Task.sleep(for: .milliseconds(400))
-                let window = try #require(NSApp.windows.first { $0.contentView?.superview.flatMap(trigger(in:)) != nil },
-                                          "Windows: \(NSApp.windows.map { ($0.title, $0.identifier?.rawValue) })")
-                let content = try #require(window.contentView)
-                let frame = try #require(content.superview)
-                let button = try #require(trigger(in: frame))
+                let englishTitle = english == "Threads" ? "Thread tools" : "\(english) tools"
+                let titles = [tab + " 도구", englishTitle]
+                try #require(await settled { tools(labeled: titles) != nil },
+                             "Windows: \(NSApp.windows.map { ($0.title, $0.identifier?.rawValue) })")
+                let (window, frame, button) = try #require(tools(labeled: titles))
                 let previousFrame = window.frame
                 defer { window.setFrame(previousFrame, display: false) }
                 window.setContentSize(NSSize(width: 1040, height: 720))
-                let englishTitle = english == "Threads" ? "Thread tools" : "\(english) tools"
-                let label = try #require(button.accessibilityLabel())
-                try #require([tab + " 도구", englishTitle].contains(label))
                 #expect(!button.isBordered)
                 #expect(button.image != nil)
                 #expect(button.state == .off)
                 button.performClick(nil)
-                try await Task.sleep(for: .milliseconds(200))
-                #expect(button.state == .on)
+                #expect(await settled { button.state == .on })
                 let bitmap = try #require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
                 frame.cacheDisplay(in: frame.bounds, to: bitmap)
                 let png = try #require(bitmap.representation(using: .png, properties: [:]))
                 let file = "umc-preview-\(english)-\(empty ? "empty" : "populated").png"
                 Attachment.record(Array(png), named: file)
                 button.performClick(nil)
-                try await Task.sleep(for: .milliseconds(120))
-                #expect(button.state == .off)
+                #expect(await settled { button.state == .off })
             }
         }
     }
