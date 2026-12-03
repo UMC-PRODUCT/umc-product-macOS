@@ -15,7 +15,7 @@ enum NoticeConnectionFailure {
                     .networkConnectionLost, .notConnectedToInternet, .timedOut].contains(error.code)
         }
         switch error as? UMCFoundation.NetworkError {
-        case .noNetwork, .timeout: return true
+        case .noNetwork, .connectionLost, .timeout: return true
         case .requestFailed(let status, _): return status == 408 || (500...599).contains(status)
         default: return false
         }

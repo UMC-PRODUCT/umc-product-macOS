@@ -5,12 +5,75 @@
 //  Created by euijjang97 on 10/10/26.
 //
 
+import AuthData
+import CoreNetwork
 import Foundation
 import Testing
 @testable import AuthPresentation
 
 @MainActor
 struct AuthFormTests {
+    @Test("Only an offline transport failure shows the internet connection screen")
+    func showsOfflineAndRecovers() async {
+        let model = AuthViewModel()
+        await checkStatus(model, response: "offline")
+        #expect(model.screen == .offline)
+        await checkStatus(model, response: "normal")
+        #expect(model.screen == .loginSelection)
+        #expect(model.hasCheckedStatus)
+    }
+
+    @Test("Service check failures require retry without showing an offline claim",
+          arguments: ["interrupted", "dns", "timeout", "http", "malformed", "missing-scope"])
+    func serviceCheckFailureAndRecovery(response: String) async {
+        let model = AuthViewModel()
+        await checkStatus(model, response: response)
+        #expect(model.screen == .statusCheckFailed)
+        #expect(!model.hasCheckedStatus)
+        await checkStatus(model, response: "normal")
+        #expect(model.screen == .loginSelection)
+        #expect(model.hasCheckedStatus)
+    }
+
+    @Test("Confirmed full maintenance stays visible until a non-full status is confirmed")
+    func keepsConfirmedFullMaintenance() async {
+        let model = AuthViewModel()
+        await checkStatus(model, response: "full")
+        #expect(model.screen == .maintenance)
+        for response in ["http", "offline", "cancelled", "missing-scope", "full"] {
+            await checkStatus(model, response: response)
+            #expect(model.screen == .maintenance)
+        }
+        await checkStatus(model, response: "partial")
+        #expect(model.screen == .loginSelection)
+        #expect(model.hasCheckedStatus)
+    }
+
+    @Test("Cancellation before a status result keeps the original screen")
+    func cancellationKeepsEntryScreen() async {
+        let model = AuthViewModel()
+        await checkStatus(model, response: "cancelled")
+        #expect(model.screen == .loginSelection)
+        #expect(!model.hasCheckedStatus)
+        #expect(!model.isWorking)
+    }
+
+    private func checkStatus(_ model: AuthViewModel, response: String) async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StatusURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let environment = NetworkEnvironment(baseURL: URL(string: "https://\(response).invalid")!)
+        let client = AuthSystemFactory.makeNetworkClient(
+            environment: environment, tokenStore: StatusTestTokenStore(), session: session
+        )
+        let adapter = MoyaNetworkAdapter(networkClient: client)
+        model.repository = LiveEmailLoginRepository(
+            client: client, adapter: adapter, environment: environment
+        )
+        await model.checkStatus()
+    }
+
     @Test("A direct withdrawal cancellation returns to the account host")
     func directWithdrawalCancellation() {
         let model = AuthViewModel()
@@ -260,4 +323,61 @@ struct AuthFormTests {
         form.passwordConfirmation = "password1!"
         #expect(form.passwordsMatchRequirements)
     }
+}
+
+private final class StatusURLProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, url.path == "/api/v1/system/status",
+              request.httpMethod == "GET",
+              request.value(forHTTPHeaderField: "Authorization") == nil else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let reply: (status: Int, json: String)
+        switch url.host {
+        case "offline.invalid": return fail(.notConnectedToInternet)
+        case "interrupted.invalid": return fail(.networkConnectionLost)
+        case "cancelled.invalid": return fail(.cancelled)
+        case "dns.invalid": return fail(.cannotFindHost)
+        case "timeout.invalid": return fail(.timedOut)
+        case "http.invalid":
+            reply = (503, #"{"success":false,"code":"SERVICE","message":"Unavailable"}"#)
+        case "malformed.invalid":
+            reply = (200, #"{"success":true,"result":{"inMaintenance":"no","current":null}}"#)
+        case "missing-scope.invalid":
+            reply = (200, #"{"success":true,"result":{"inMaintenance":true,"current":null}}"#)
+        case "normal.invalid":
+            reply = (200, #"{"success":true,"result":{"inMaintenance":false,"current":null}}"#)
+        case "full.invalid":
+            reply = (200, #"""
+                {"success":true,"result":{"inMaintenance":true,"current":{"scope":"FULL"}}}
+                """#)
+        case "partial.invalid":
+            reply = (200, #"""
+                {"success":true,"result":{"inMaintenance":true,"current":{"scope":"PER_DOMAIN"}}}
+                """#)
+        default: return fail(.unsupportedURL)
+        }
+        let response = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: nil,
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(reply.json.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+
+    private func fail(_ code: URLError.Code) {
+        client?.urlProtocol(self, didFailWithError: URLError(code))
+    }
+}
+
+private struct StatusTestTokenStore: TokenStore {
+    func getAccessToken() async -> String? { "unused-test-token" }
+    func getRefreshToken() async -> String? { nil }
+    func save(accessToken: String, refreshToken: String) async throws {}
+    func clear() async throws {}
 }

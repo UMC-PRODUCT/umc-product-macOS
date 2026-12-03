@@ -152,8 +152,11 @@ public struct MatchingView: View {
                 .id(managedId)
             } else {
                 workspace
-                    .umcTabTools(isRoundContext ? "매칭 운영 도구" : "매칭 도구", width: .wide,
-                                 findShortcut: isExploring && !creating) { dismiss in
+                    .umcTabTools(
+                        AppLocalization.string(isRoundContext ? "매칭 운영 도구" : "매칭 도구"),
+                        width: isExploring ? .wide : .standard,
+                        findShortcut: isExploring && !creating
+                    ) { dismiss in
                         matchingTools(dismiss)
                     }
             }
@@ -255,16 +258,17 @@ public struct MatchingView: View {
                 AppLocalization.string("프로젝트 이름 검색"), text: $explorer.filters.keyword
             )
             if canCreateOwnDraft || canChooseOtherPM {
-                Button("프로젝트 만들기", systemImage: "plus") {
+                Button(AppLocalization.string("프로젝트 만들기"), systemImage: "plus") {
                     dismiss()
                     creating = true
-                }.buttonStyle(UMCToolPrimaryButtonStyle())
+                }
             }
             Divider()
-            UMCToolGroupHeading("찾아보기")
-            MatchingFilterPickers(state: explorer, schools: schools)
+            UMCToolGroupHeading(AppLocalization.string("목록 보기"))
+            MatchingFilterPickers(state: explorer, schools: schools, inToolsPanel: true)
             if explorer.filters != .init() || (hasChosenChapter && chapterId != nil) {
-                Button("검색 조건 초기화", systemImage: "arrow.counterclockwise") {
+                Button(AppLocalization.string("검색 조건 초기화"),
+                       systemImage: "arrow.counterclockwise") {
                     explorer.filters = .init()
                     if hasChosenChapter { chapterId = nil }
                 }
@@ -272,24 +276,24 @@ public struct MatchingView: View {
             Divider()
         }
         if isRoundContext {
+            UMCToolGroupHeading(AppLocalization.string("차수 운영"))
             if mayEditChapter, let missing = [MatchingRosterType.developer, .design].first(where: { type in
                 !loadedRounds.contains(where: { $0.type == type.rawValue })
             }) {
-                Button("매칭 차수 개설", systemImage: "calendar.badge.plus") {
+                Button(AppLocalization.string("매칭 차수 개설"),
+                       systemImage: "calendar.badge.plus") {
                     dismiss()
                     scheduleType = missing.rawValue
                     editingSchedule = true
-                }.buttonStyle(UMCToolPrimaryButtonStyle())
-                Divider()
+                }
             }
-            UMCToolGroupHeading("차수 운영")
-            Button("전체 차수와 일정", systemImage: "calendar") {
+            Button(AppLocalization.string("전체 차수와 일정"), systemImage: "calendar") {
                 dismiss()
                 navigate(.schedule)
                 position.scrollTo(edge: .top)
             }
             if mayEditChapter {
-                Button("지부 일정 관리", systemImage: "calendar.badge.clock") {
+                Button(AppLocalization.string("지부 일정 관리"), systemImage: "calendar.badge.clock") {
                     dismiss()
                     scheduleType = loadedRounds.first(where: { $0.isOpen(at: .now) })?.type
                         ?? loadedRounds.first?.type ?? MatchingRosterType.developer.rawValue
@@ -298,7 +302,8 @@ public struct MatchingView: View {
                 if let eligible = loadedRounds.first(where: {
                     $0.canReviewAutoDecision(in: loadedRounds, at: .now)
                 }) {
-                    Button("자동 선발 검토", systemImage: "person.badge.clock") {
+                    Button(AppLocalization.string("자동 선발 검토"),
+                           systemImage: "person.badge.clock") {
                         dismiss()
                         scheduleType = eligible.type
                         editingSchedule = true
@@ -306,11 +311,13 @@ public struct MatchingView: View {
                 }
             }
             Divider()
-            UMCToolGroupHeading("운영 현황")
+            UMCToolGroupHeading(AppLocalization.string("운영 현황"))
             statusButton("학교 · 프로젝트 통계", .statistics, dismiss)
             statusButton("공개 매칭 현황", .roster, dismiss)
-        } else {
-            UMCToolGroupHeading("바로 가기")
+            Divider()
+        }
+        UMCToolGroupHeading(AppLocalization.string("바로 가기"))
+        if !isRoundContext {
             destinationButton("전체 매칭 일정", "calendar", .schedule, dismiss)
         }
         if !isExploring {
@@ -336,7 +343,8 @@ public struct MatchingView: View {
 
     private func statusButton(_ title: String, _ section: MatchingStatusSection,
                               _ dismiss: @escaping () -> Void) -> some View {
-        Button(title, systemImage: section == .statistics ? "chart.bar" : "person.3") {
+        Button(AppLocalization.string(.init(title)),
+               systemImage: section == .statistics ? "chart.bar" : "person.3") {
             dismiss()
             if section == .roster { showsAdjustment = false }
             statusSection = section
@@ -348,7 +356,7 @@ public struct MatchingView: View {
     private func destinationButton(_ title: String, _ icon: String,
                                    _ page: MatchingDestination, _ dismiss: @escaping () -> Void)
         -> some View {
-        Button(title, systemImage: icon) {
+        Button(AppLocalization.string(.init(title)), systemImage: icon) {
             dismiss()
             navigate(page)
         }

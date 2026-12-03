@@ -277,38 +277,60 @@ public struct ActivityView: View {
         }
         .background(UMCColor.Custom.backgroundDefault)
         .tint(UMCColor.Semantic.textBrandDefault)
-        .umcTabTools(AppLocalization.string("활동 도구"), width: .wide, findShortcut: model.tab == .members) { dismiss in
-            if model.tab == .attendance {
+        .umcTabTools(
+            AppLocalization.string("활동 도구"), width: model.tab == .members ? .wide : .standard,
+            findShortcut: model.tab == .members
+        ) { dismiss in
+            switch model.tab {
+            case .attendance:
                 if case .loaded(let schedules) = model.schedules {
                     TimelineView(.periodic(from: .now, by: 30)) { timeline in
-                        attendanceTools(schedules, now: timeline.date, dismiss: dismiss)
+                        VStack(alignment: .leading, spacing: UMCSpacing.value4) {
+                            attendanceTools(schedules, now: timeline.date, dismiss: dismiss)
+                        }
                     }
                 }
-                if model.capabilities?.canCreate == true {
-                    Button(AppLocalization.string("일정 만들기"), systemImage: "calendar.badge.plus") {
-                        dismiss()
-                        presented = .create
+                if model.capabilities?.canCreate == true || model.canReview {
+                    UMCToolGroupHeading(AppLocalization.string("관리 도구"))
+                    if model.capabilities?.canCreate == true {
+                        Button(AppLocalization.string("일정 만들기"),
+                               systemImage: "calendar.badge.plus") {
+                            dismiss()
+                            presented = .create
+                        }
                     }
+                    if model.canReview {
+                        Button(AppLocalization.string("출석 관리"), systemImage: "checklist") {
+                            dismiss()
+                            model.tab = .management
+                        }
+                    }
+                    Divider()
                 }
-            }
-            if model.tab == .study {
+            case .study:
                 studyTools(panel: true, dismiss: dismiss)
-            }
-            if model.tab == .members {
-                UMCSearchField(AppLocalization.string("이름 또는 닉네임 검색"), text: $directoryKeyword)
-                Picker(AppLocalization.string("파트"), selection: $directoryPart) {
+            case .members:
+                UMCSearchField(AppLocalization.string("이름 또는 닉네임 검색"),
+                               text: $directoryKeyword)
+                UMCToolPicker(AppLocalization.string("파트"), selection: $directoryPart) {
                     Text(AppLocalization.string("전체 파트")).tag(String?.none)
                     ForEach(MemberDirectory.parts, id: \.self) { Text($0).tag(Optional($0)) }
                 }
                 if !directoryKeyword.isEmpty || directoryPart != nil {
-                    Button(AppLocalization.string("검색 조건 초기화"), systemImage: "arrow.counterclockwise") {
+                    Button(AppLocalization.string("검색 조건 초기화"),
+                           systemImage: "arrow.counterclockwise") {
                         directoryKeyword = ""
                         directoryPart = nil
                     }
                 }
                 if let result = directoryResult {
                     Divider()
-                    if result.members.isEmpty { Text(AppLocalization.string("검색 결과가 없어요")) }
+                    if result.members.isEmpty {
+                        Text(AppLocalization.string("검색 결과가 없어요"))
+                            .umcTypography(.subheadlineRegular)
+                            .foregroundStyle(UMCColor.Semantic.textNeutralMedium600)
+                            .padding(.horizontal, UMCSpacing.value8)
+                    }
                     ForEach(result.members) { member in
                         Button(member.title, systemImage: "person.crop.circle") {
                             dismiss()
@@ -317,26 +339,27 @@ public struct ActivityView: View {
                     }
                     MemberPageControls(page: $directoryPage, hasNext: result.hasNext)
                 }
-            }
-            if model.tab == .attendance, model.canReview {
-                Button(AppLocalization.string("출석 관리"), systemImage: "checklist") { dismiss(); model.tab = .management }
-            }
-            if model.tab == .management, model.canReview {
+                Divider()
+            case .management where model.canReview:
                 if model.capabilities?.canCreate == true {
                     Button(AppLocalization.string("일정 만들기"), systemImage: "calendar.badge.plus") {
                         dismiss()
                         presented = .create
                     }
+                    Divider()
                 }
                 if case .loaded(let reviews) = model.reviews {
-                    Picker(AppLocalization.string("출석 상태"), selection: $reviewStatus) {
+                    UMCToolPicker(AppLocalization.string("출석 상태"), selection: $reviewStatus) {
                         Text(AppLocalization.string("전체")).tag(String?.none)
                         ForEach(Set(reviews.flatMap(\.participants).compactMap(\.status))
                             .union([reviewStatus].compactMap { $0 }).sorted(), id: \.self) {
                             Text(status($0, fallback: $0)).tag(Optional($0))
                         }
                     }
+                    Divider()
                 }
+            case .management:
+                EmptyView()
             }
             Button(AppLocalization.string("새로고침"), systemImage: "arrow.clockwise") {
                 dismiss()
@@ -473,8 +496,30 @@ public struct ActivityView: View {
         if let schedule = currentSchedule(schedules, now: now) {
             let timing = ActivityTiming(schedule: schedule, now: now)
             Text(schedule.name)
-                .umcTypography(.captionRegular)
-                .foregroundStyle(.secondary)
+                .umcTypography(.bodyRegular)
+                .fontWeight(.semibold)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, UMCSpacing.value8)
+                .accessibilityAddTraits(.isHeader)
+            if schedule.onTime != nil || schedule.closes != nil {
+                VStack(alignment: .leading, spacing: UMCSpacing.value4) {
+                    if let onTime = schedule.onTime {
+                        attendanceDeadline(
+                            AppLocalization.string("정시 마감"),
+                            at: onTime, relativeTo: schedule.startsAt
+                        )
+                    }
+                    if let closes = schedule.closes {
+                        attendanceDeadline(
+                            AppLocalization.string("지각 마감"),
+                            at: closes, relativeTo: schedule.startsAt
+                        )
+                    }
+                }
+                .umcTypography(.subheadlineRegular)
+                .foregroundStyle(UMCColor.Semantic.textNeutralMedium600)
+                .padding(.horizontal, UMCSpacing.value8)
+            }
             if timing.canAttend {
                 Button(schedule.isOnline ? AppLocalization.string("지금 출석 요청")
                     : AppLocalization.string("위치 확인 후 출석"),
@@ -484,7 +529,6 @@ public struct ActivityView: View {
                     scrollPosition.scrollTo(edge: .top)
                     requestAttendance(schedule)
                 }
-                .buttonStyle(UMCToolPrimaryButtonStyle())
                 .disabled(model.submitting)
             } else {
                 Button(AppLocalization.string("일정 보기"), systemImage: "calendar") {
@@ -499,16 +543,23 @@ public struct ActivityView: View {
                     presented = .excuse(schedule.id)
                 }.disabled(model.submitting)
             }
-            if let onTime = schedule.onTime, let closes = schedule.closes {
-                LabeledContent(AppLocalization.string("정시 마감"),
-                               value: ActivityTiming.time(onTime, relativeTo: schedule.startsAt))
-                LabeledContent(AppLocalization.string("지각 마감"),
-                               value: ActivityTiming.time(closes, relativeTo: schedule.startsAt))
-            }
-            Divider()
         } else {
-            Text(AppLocalization.string("등록된 일정이 없어요")).umcTypography(.captionRegular).foregroundStyle(.secondary)
+            Text(AppLocalization.string("등록된 일정이 없어요"))
+                .umcTypography(.subheadlineRegular)
+                .foregroundStyle(UMCColor.Semantic.textNeutralMedium600)
+                .padding(.horizontal, UMCSpacing.value8)
         }
+        Divider()
+    }
+
+    private func attendanceDeadline(
+        _ label: String, at date: Date, relativeTo start: Date
+    ) -> some View {
+        let value = ActivityTiming.time(date, relativeTo: start)
+        return LabeledContent(label, value: value)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityValue(value)
     }
 
     private func currentSchedule(_ schedules: [ActivitySchedule], now: Date) -> ActivitySchedule? {

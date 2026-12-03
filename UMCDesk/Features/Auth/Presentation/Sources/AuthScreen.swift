@@ -13,6 +13,7 @@ enum AuthScreen: String, CaseIterable, Identifiable {
     case loginSelection
     case socialLogin
     case offline
+    case statusCheckFailed
     case loginFailure
     case sessionChecking
     case memberChecking
@@ -98,6 +99,15 @@ enum AuthScreen: String, CaseIterable, Identifiable {
                 author: AppLocalization.string("랠프 월도 에머슨"),
                 category: AppLocalization.string("ACCOUNT / 로그인"),
                 icon: .offline
+            )
+        case .statusCheckFailed:
+            AuthScreenCopy(
+                title: authLocalized("서비스 상태를 확인하지 못했어요"),
+                subtitle: AppLocalization.string("잠시 후 다시 확인해 주세요."),
+                quote: AppLocalization.string("“자신을 믿으세요.\n모든 마음은 그 단단한\n현의 울림에 응답합니다.”"),
+                author: AppLocalization.string("랠프 월도 에머슨"),
+                category: AppLocalization.string("ACCOUNT / 로그인"),
+                icon: .statusCheckFailed
             )
         case .loginFailure:
             AuthScreenCopy(

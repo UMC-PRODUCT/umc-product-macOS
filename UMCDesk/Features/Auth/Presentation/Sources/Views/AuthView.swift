@@ -87,7 +87,7 @@ public struct AuthView: View {
         .disabled(viewModel.isSigningIn || viewModel.isWorking)
         .overlay { if viewModel.isSigningIn || viewModel.isWorking { ProgressView() } }
         .task {
-            if viewModel.entry == .login && !viewModel.hasCheckedStatus { viewModel.checkStatus() }
+            if !viewModel.hasCheckedStatus { await viewModel.checkStatus() }
         }
         .alert("안내", isPresented: Binding(
             get: { viewModel.notice != nil }, set: { if !$0 { viewModel.notice = nil } }

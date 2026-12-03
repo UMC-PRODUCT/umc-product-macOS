@@ -91,9 +91,9 @@ private struct AuthStatusActions: View {
     var body: some View {
         VStack(spacing: UMCSpacing.value16) {
             switch screen {
-            case .offline:
+            case .offline, .statusCheckFailed:
                 AuthButton(title: AppLocalization.string("다시 확인")) {
-                    if viewModel.repository != nil { viewModel.checkStatus() }
+                    if viewModel.repository != nil { Task { await viewModel.checkStatus() } }
                     else { viewModel.navigate(to: .sessionChecking) }
                 }
                 AuthButton(title: AppLocalization.string("고객센터 문의"), kind: .tertiary) {
@@ -146,7 +146,7 @@ private struct AuthStatusActions: View {
                 }
             case .maintenance:
                 AuthButton(title: AppLocalization.string("점검 상태 다시 확인")) {
-                    if viewModel.repository != nil { viewModel.checkStatus() }
+                    if viewModel.repository != nil { Task { await viewModel.checkStatus() } }
                     else { viewModel.navigate(to: .sessionChecking) }
                 }
             case .updateAvailable:

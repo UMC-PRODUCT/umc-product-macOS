@@ -44,13 +44,19 @@ final class NoticeBoardModel {
         !keyword.isEmpty || tab != "CHALLENGER" || part != nil || pinnedOnly
     }
 
+    var audienceLabels: [String] {
+        var labels = [AppLocalization.string(.init(
+            noticeTabs.first { $0.value == tab }?.label ?? tab))]
+        if tab == "CHALLENGER" {
+            labels.append(AppLocalization.string(.init(
+                noticeParts.first { $0.value == part }?.label ?? "전체 파트")))
+        }
+        return labels
+    }
+
     /// Uses the submitted keyword, never the text field's in-progress IME composition.
     func filterSummary(pinnedOnly: Bool) -> String {
-        var labels = [noticeTabs.first { $0.value == tab }?.label ?? tab]
-        if tab == "CHALLENGER" {
-            labels.append(noticeParts.first { $0.value == part }?.label
-                          ?? AppLocalization.string("전체 파트"))
-        }
+        var labels = audienceLabels
         labels.append(pinnedOnly ? AppLocalization.string("고정") : AppLocalization.string("전체"))
         if !keyword.isEmpty { labels.append(AppLocalization.string("검색: \(keyword)")) }
         return labels.joined(separator: " · ")
@@ -123,6 +129,8 @@ public struct NoticeBoardView: View {
     @State private var end = Date.now
     @State private var scope: String?
     @State private var generationName: String?
+    @State private var toolsOpen = false
+    @State private var showsTargetFilters = false
     @Environment(\.calendar) private var calendar
 
     public init(repository: any NoticeRepository) {
@@ -160,7 +168,12 @@ public struct NoticeBoardView: View {
             }
         }
         .background(UMCColor.Custom.backgroundDefault)
-        .umcTabTools(AppLocalization.string("공지 도구"), width: .wide, findShortcut: true) { dismiss in tools(dismiss: dismiss) }
+        .umcTabTools(
+            AppLocalization.string("공지 도구"), findShortcut: true, isPresented: $toolsOpen
+        ) { dismiss in
+            tools(dismiss: dismiss)
+        }
+        .onChange(of: toolsOpen) { if !toolsOpen { showsTargetFilters = false } }
         .task(id: model.gisu) {
             generationName = nil
             guard !model.gisu.isEmpty else { return }
@@ -233,65 +246,7 @@ public struct NoticeBoardView: View {
 
     @ViewBuilder
     private func tools(dismiss: @escaping () -> Void) -> some View {
-        Text(AppLocalization.string("목록 보기와 게시 대상 설정"))
-            .font(.caption).foregroundStyle(.secondary)
         NoticeSearchField(search: $search, submit: searchNotices)
-        UMCToolGroupHeading(AppLocalization.string("빠른 보기"))
-        Picker(AppLocalization.string("빠른 보기"), selection: $pinnedOnly) {
-            Text(AppLocalization.string("전체")).tag(false)
-            Text(AppLocalization.string("고정")).tag(true)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        Divider()
-        filterRow("게시 기간") {
-            Picker(AppLocalization.string("게시 기간"), selection: $period) {
-                ForEach(NoticePeriod.allCases, id: \.self) { Text(AppLocalization.string(.init($0.rawValue))).tag($0) }
-            }
-        }
-        if period == .day || period == .range {
-            DatePicker(AppLocalization.string("시작일"), selection: $start, displayedComponents: .date)
-                .onChange(of: start) { if start > end { end = start } }
-        }
-        if period == .range {
-            DatePicker(AppLocalization.string("종료일"), selection: $end, in: calendar.startOfDay(for: start)...,
-                       displayedComponents: .date)
-        }
-        Divider()
-        UMCToolGroupHeading(AppLocalization.string("공지 대상"))
-        if let generationName {
-            LabeledContent(AppLocalization.string("기수"), value: AppLocalization.string("\(generationName)기"))
-        }
-        filterRow("공지 구분") {
-            Picker(AppLocalization.string("공지 구분"), selection: $model.tab) {
-                ForEach(noticeTabs, id: \.value) { tab in Text(AppLocalization.string(.init(tab.label))).tag(tab.value) }
-            }
-        }
-        filterRow("범위") {
-            Picker(AppLocalization.string("범위"), selection: $scope) {
-                Text(AppLocalization.string("전체 범위")).tag(String?.none)
-                ForEach(["전체", "지부", "학교"], id: \.self) { Text(AppLocalization.string(.init($0))).tag(Optional($0)) }
-            }
-        }
-        if model.tab == "CHALLENGER" {
-            filterRow("파트") {
-                Picker(AppLocalization.string("파트"), selection: $model.part) {
-                    Text(AppLocalization.string("전체 파트")).tag(String?.none)
-                    ForEach(noticeParts, id: \.value) { item in
-                        Text(AppLocalization.string(.init(item.label))).tag(Optional(item.value))
-                    }
-                }
-            }
-        }
-        Divider()
-        Text(AppLocalization.string("최신순으로 표시")).font(.caption).foregroundStyle(.secondary)
-        if model.nextPage != nil {
-            Text(AppLocalization.string("현재 불러온 공지에 적용됩니다. 더 보기를 눌러 이전 공지도 확인하세요."))
-                .font(.caption).foregroundStyle(.secondary)
-        }
-        if hasFilters || !search.isEmpty {
-            Button(AppLocalization.string("필터 초기화"), systemImage: "arrow.counterclockwise", action: resetFilters)
-        }
         if model.canCompose {
             Button(AppLocalization.string("공지 작성"), systemImage: "square.and.pencil") {
                 dismiss()
@@ -308,30 +263,49 @@ public struct NoticeBoardView: View {
                     }
                 }
             }
-            .buttonStyle(UMCToolPrimaryButtonStyle())
             .disabled(checkingWriter)
         }
-        Button(AppLocalization.string("새로고침"), systemImage: "arrow.clockwise") { Task { await model.load() } }
-            .disabled(model.isLoading)
-    }
-
-    private func filterRow<Content: View>(
-        _ title: String.LocalizationValue, @ViewBuilder picker: () -> Content
-    ) -> some View {
-        HStack {
-            Text(AppLocalization.string(title)).accessibilityHidden(true)
-            Spacer(minLength: UMCSpacing.value8)
-            picker()
-                .labelsHidden()
-                .accessibilityLabel(Text(AppLocalization.string(title)))
-                .pickerStyle(.menu)
-                .buttonStyle(.borderless)
-                .tint(.primary)
-                .fixedSize()
+        Divider()
+        UMCToolGroupHeading(AppLocalization.string("목록 보기"))
+        UMCToolPicker(AppLocalization.string("빠른 보기"), selection: $pinnedOnly) {
+            Text(AppLocalization.string("전체")).tag(false)
+            Text(AppLocalization.string("고정")).tag(true)
         }
-        .umcTypography(.subheadlineRegular)
-        .padding(.horizontal, UMCSpacing.value8)
-        .frame(maxWidth: .infinity, minHeight: 28)
+        UMCToolPicker(AppLocalization.string("게시 기간"), selection: $period) {
+            ForEach(NoticePeriod.allCases, id: \.self) {
+                Text(AppLocalization.string(.init($0.rawValue))).tag($0)
+            }
+        }
+        if period == .day || period == .range {
+            DatePicker(AppLocalization.string("시작일"), selection: $start,
+                       displayedComponents: .date)
+                .onChange(of: start) { if start > end { end = start } }
+                .padding(.horizontal, UMCSpacing.value8)
+        }
+        if period == .range {
+            DatePicker(AppLocalization.string("종료일"), selection: $end,
+                       in: calendar.startOfDay(for: start)..., displayedComponents: .date)
+                .padding(.horizontal, UMCSpacing.value8)
+        }
+        NoticeTargetTools(tab: $model.tab, part: $model.part, scope: $scope,
+                          isExpanded: $showsTargetFilters,
+                          generation: generationName, audienceLabels: model.audienceLabels)
+        if model.nextPage != nil, period != .all || scope != nil || pinnedOnly {
+            Text(AppLocalization.string("현재 불러온 공지에 적용됩니다. 더 보기를 눌러 이전 공지도 확인하세요."))
+                .umcTypography(.captionRegular)
+                .foregroundStyle(UMCColor.Semantic.textNeutralMedium600)
+                .padding(.horizontal, UMCSpacing.value8)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if hasFilters || !search.isEmpty {
+            Button(AppLocalization.string("필터 초기화"), systemImage: "arrow.counterclockwise",
+                   action: resetFilters)
+        }
+        Divider()
+        Button(AppLocalization.string("새로고침"), systemImage: "arrow.clockwise") {
+            Task { await model.load() }
+        }
+        .disabled(model.isLoading)
     }
 
     private var noticeList: some View {
@@ -457,6 +431,72 @@ public struct NoticeBoardView: View {
         }
     }
 
+}
+
+private struct NoticeTargetTools: View {
+    @Binding var tab: String
+    @Binding var part: String?
+    @Binding var scope: String?
+    @Binding var isExpanded: Bool
+    let generation: String?
+    let audienceLabels: [String]
+
+    var body: some View {
+        let title = AppLocalization.string("공지 대상")
+        let summary = (audienceLabels + [scope].compactMap { $0 }.map {
+            AppLocalization.string(.init($0))
+        }).joined(separator: " · ")
+        Button {
+            isExpanded.toggle()
+        } label: {
+            HStack(spacing: UMCSpacing.value8) {
+                Label(title, systemImage: "person.2")
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                Text(summary)
+                    .foregroundStyle(UMCColor.Semantic.textNeutralMedium600)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(2)
+                    .layoutPriority(1)
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(UMCColor.Semantic.textNeutralMedium600)
+            }
+        }
+        .accessibilityIdentifier("notice-target-filters")
+        .accessibilityLabel(title)
+        .accessibilityValue([summary,
+            AppLocalization.string(isExpanded ? "펼쳐짐" : "접힘"),
+        ].joined(separator: ", "))
+        if isExpanded {
+            UMCToolPicker(AppLocalization.string("공지 구분"), selection: $tab) {
+                ForEach(noticeTabs, id: \.value) { tab in
+                    Text(AppLocalization.string(.init(tab.label))).tag(tab.value)
+                }
+            }
+            UMCToolPicker(AppLocalization.string("범위"), selection: $scope) {
+                Text(AppLocalization.string("전체 범위")).tag(String?.none)
+                ForEach(["전체", "지부", "학교"], id: \.self) {
+                    Text(AppLocalization.string(.init($0))).tag(Optional($0))
+                }
+            }
+            if tab == "CHALLENGER" {
+                UMCToolPicker(AppLocalization.string("파트"), selection: $part) {
+                    Text(AppLocalization.string("전체 파트")).tag(String?.none)
+                    ForEach(noticeParts, id: \.value) { item in
+                        Text(AppLocalization.string(.init(item.label))).tag(Optional(item.value))
+                    }
+                }
+            }
+            if let generation {
+                LabeledContent(AppLocalization.string("기수"),
+                               value: AppLocalization.string("\(generation)기"))
+                    .umcTypography(.subheadlineRegular)
+                    .foregroundStyle(UMCColor.Semantic.textNeutralMedium600)
+                    .padding(.horizontal, UMCSpacing.value8)
+            }
+        }
+    }
 }
 
 let noticeTabs = [

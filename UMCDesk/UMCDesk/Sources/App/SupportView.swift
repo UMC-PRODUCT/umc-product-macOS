@@ -332,13 +332,10 @@ struct SupportView: View {
 
     @ViewBuilder private var toolsPanel: some View {
         if operating, let fixture, fixture.transport.access == .granted {
-            Text(AppLocalization.string("UMC PRODUCT 구성원만 사용할 수 있는 관리 도구예요."))
-                .inquiryFont(12)
-                .foregroundStyle(.secondary)
-            Button(AppLocalization.string("FAQ 작성 · 관리")) { navigate(.faq) }
-                .buttonStyle(UMCToolPrimaryButtonStyle())
-            Divider()
             UMCToolGroupHeading(AppLocalization.string("UMC PRODUCT 전용"))
+            Button(AppLocalization.string("FAQ 작성 · 관리"), systemImage: "square.and.pencil") {
+                navigate(.faq)
+            }
             Button(AppLocalization.string("문의 관리 목록"), systemImage: "tray.2") {
                 leaveComposition {
                     guard fixture.transport.access == .granted else { return }
@@ -360,23 +357,21 @@ struct SupportView: View {
                     }
                 }
             }
-            Button(AppLocalization.string("많이 묻는 질문 보기"), systemImage: "questionmark.circle") {
+            Divider()
+            Button(AppLocalization.string("많이 묻는 질문 보기"),
+                   systemImage: "questionmark.circle") {
                 openAnswers()
             }
         } else {
-            Text(AppLocalization.string("답을 찾아보고 내 문의를 이어가세요."))
-                .inquiryFont(12)
-                .foregroundStyle(.secondary)
             @Bindable var search = searchState
             UMCSearchField(AppLocalization.string("도움말 검색"), text: $search.search)
                 .onSubmit { openAnswers(searching: true) }
                 .disabled(recipient.submitting)
             if let fixture, !composing, !fixture.transport.blocked(SupportPreviewTransport.createKey) {
-                Button(AppLocalization.string("새 문의 작성")) {
+                Button(AppLocalization.string("새 문의 작성"), systemImage: "square.and.pencil") {
                     toolsOpen = false
                     beginCompose(nil)
                 }
-                .buttonStyle(UMCToolPrimaryButtonStyle())
             }
             Divider()
             UMCToolGroupHeading(AppLocalization.string("도움말과 내 문의"))

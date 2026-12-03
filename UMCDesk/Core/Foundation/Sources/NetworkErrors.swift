@@ -97,6 +97,9 @@ public enum NetworkError: Error, Sendable, Equatable {
     /// - 해결 방법: 네트워크 연결 확인 후 재시도
     case noNetwork
 
+    /// 요청을 처리하던 중 연결이 끊김
+    case connectionLost
+
     /// 요청 시간 초과
     ///
     /// - 발생 시점: 서버 응답이 timeout 시간 내에 오지 않음
@@ -124,6 +127,8 @@ public enum NetworkError: Error, Sendable, Equatable {
             return true
         case (.noNetwork, .noNetwork):
             return true
+        case (.connectionLost, .connectionLost):
+            return true
         case (.timeout, .timeout):
             return true
         default:
@@ -137,13 +142,15 @@ public enum NetworkError: Error, Sendable, Equatable {
 extension NetworkError {
     /// 전송 계층 실패(`URLError`)를 대응하는 전용 케이스로 변환합니다.
     ///
-    /// 요청이 서버에 도달하지 못한 실패이므로 저장된 토큰의 유효성과는 무관합니다.
+    /// 전송 실패는 저장된 토큰의 유효성을 판단하는 근거가 아닙니다.
     /// 전용 케이스가 없는 코드(취소, DNS 실패 등)는 `nil`을 반환해 호출부가 원본 `URLError`를
     /// 그대로 전파할 수 있게 합니다.
     public static func transientFailure(from error: URLError) -> NetworkError? {
         switch error.code {
-        case .notConnectedToInternet, .networkConnectionLost:
+        case .notConnectedToInternet:
             return .noNetwork
+        case .networkConnectionLost:
+            return .connectionLost
         case .timedOut:
             return .timeout
         default:
@@ -175,6 +182,8 @@ extension NetworkError: LocalizedError {
             return AppLocalization.string("최대 재시도 횟수 초과")
         case .noNetwork:
             return AppLocalization.string("네트워크 연결이 없습니다.")
+        case .connectionLost:
+            return AppLocalization.string("네트워크 연결이 원활하지 않습니다.")
         case .timeout:
             return AppLocalization.string("요청 시간이 초과되었습니다.")
         }
@@ -203,7 +212,7 @@ extension NetworkError: LocalizedError {
             default:
                 return AppLocalization.string("네트워크 연결이 원활하지 않습니다.")
             }
-        case .invalidResponse:
+        case .invalidResponse, .connectionLost:
             return AppLocalization.string("네트워크 연결이 원활하지 않습니다.")
         case .noNetwork:
             return AppLocalization.string("인터넷 연결을 확인해주세요.")
@@ -241,7 +250,7 @@ extension NetworkError: LocalizedError {
             }
         case .invalidResponse:
             return .warning
-        case .noNetwork, .timeout:
+        case .noNetwork, .connectionLost, .timeout:
             return .warning
         }
     }
@@ -264,7 +273,7 @@ extension NetworkError: LocalizedError {
             }
         case .invalidResponse:
             return true  // 네트워크 연결 재시도 가능
-        case .noNetwork, .timeout:
+        case .noNetwork, .connectionLost, .timeout:
             return true
         }
     }

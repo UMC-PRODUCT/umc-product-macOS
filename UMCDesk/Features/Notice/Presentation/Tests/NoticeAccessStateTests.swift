@@ -48,6 +48,7 @@ struct NoticeLetterRunnerTests {
         for error in [URLError(.cannotConnectToHost), URLError(.notConnectedToInternet)] {
             #expect(NoticeConnectionFailure.matches(error))
         }
+        #expect(NoticeConnectionFailure.matches(NetworkError.connectionLost))
         #expect(NoticeConnectionFailure.matches(NetworkError.requestFailed(statusCode: 503, data: nil)))
         #expect(!NoticeConnectionFailure.matches(NetworkError.unauthorized))
         #expect(!NoticeConnectionFailure.matches(NoticeRequestFailure.accessDenied))

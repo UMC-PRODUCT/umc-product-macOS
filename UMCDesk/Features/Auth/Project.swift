@@ -11,5 +11,9 @@ import ProjectDescriptionHelpers
 let project = featureProject(
     name: "Auth",
     presentationResources: ["Presentation/Resources/**"],
-    includesPresentationTests: true
+    includesPresentationTests: true,
+    presentationTestDependencies: [
+        .target(name: "AuthData"),
+        .project(target: "CoreNetwork", path: .relativeToRoot("Core/Network")),
+    ]
 )

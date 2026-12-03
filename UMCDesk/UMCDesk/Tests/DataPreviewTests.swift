@@ -6,13 +6,41 @@
 //
 
 import AppKit
+import CoreUIComponents
 import Foundation
 import ProjectWorkspaceDomain
+import SwiftUI
 import Testing
 @testable import UMCDesk
 
 @MainActor
 struct DataPreviewTests {
+    private func trigger(in view: NSView) -> NSButton? {
+        if let button = view as? NSButton,
+           button.accessibilityIdentifier() == "sidebar.right" { return button }
+        return view.subviews.lazy.compactMap { trigger(in: $0) }.first
+    }
+
+    /// The trigger of the tab that owns a window, looked up by its accessibility label.
+    private func tools(labeled titles: [String]) -> (window: NSWindow, frame: NSView, button: NSButton)? {
+        for window in NSApp.windows {
+            guard let frame = window.contentView?.superview, let button = trigger(in: frame),
+                  let label = button.accessibilityLabel(), titles.contains(label) else { continue }
+            return (window, frame, button)
+        }
+        return nil
+    }
+
+    /// Toolbars and their state land over several runloop turns, and a CI runner needs more of them.
+    private func settled(until ready: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !ready() {
+            if ContinuousClock.now >= deadline { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
+    }
+
     @Test func previewMenusShowTabToolsInBothDataModes() async throws {
         func menu(_ root: NSMenu, named names: [String]) -> NSMenu? {
             for item in root.items {
@@ -30,12 +58,6 @@ struct DataPreviewTests {
             menu.performActionForItem(at: index)
         }
 
-        func trigger(in view: NSView) -> NSButton? {
-            if let button = view as? NSButton,
-               button.accessibilityIdentifier() == "sidebar.right" { return button }
-            return view.subviews.lazy.compactMap { trigger(in: $0) }.first
-        }
-
         let mainMenu = try #require(NSApp.mainMenu)
         let preview = try #require(menu(mainMenu, named: ["데이터 미리보기", "Data Preview"]))
         defer {
@@ -45,35 +67,129 @@ struct DataPreviewTests {
         }
 
         for empty in [false, true] {
-            try press(preview, named: empty ? ["전체 빈 화면", "All Empty Screens"] :
-                      ["전체 데이터 있음", "All With Data"])
-            try await Task.sleep(for: .milliseconds(350))
-            let tabs = try #require(menu(mainMenu, named: ["탭 이동", "Go to Tab", "Switch Tab"]))
-            for (tab, english) in [("공지", "Notice"), ("스레드", "Threads")] {
-                try press(tabs, named: [tab, english, english + "s"])
-                try await Task.sleep(for: .milliseconds(400))
-                let window = try #require(NSApp.windows.first { $0.contentView?.superview.flatMap(trigger(in:)) != nil },
-                                          "Windows: \(NSApp.windows.map { ($0.title, $0.identifier?.rawValue) })")
-                let content = try #require(window.contentView)
-                let frame = try #require(content.superview)
-                let button = try #require(trigger(in: frame))
+            for (tab, english) in [
+                ("홈", "Home"), ("공지", "Notice"), ("활동", "Activity"), ("스레드", "Threads"),
+            ] {
+                let destination = try #require(menu(preview, named: [tab, english, "Activities"]))
+                let mode = empty ? ["빈 상태", "Empty"] : ["데이터 있음", "With Data"]
+                try press(destination, named: mode)
+                let englishTitle = english == "Threads" ? "Thread tools" : "\(english) tools"
+                let titles = [tab + " 도구", englishTitle]
+                try #require(await settled { tools(labeled: titles) != nil },
+                             "Windows: \(NSApp.windows.map { ($0.title, $0.identifier?.rawValue) })")
+                let (window, frame, button) = try #require(tools(labeled: titles))
+                let previousFrame = window.frame
+                defer { window.setFrame(previousFrame, display: false) }
+                window.setContentSize(NSSize(width: 1040, height: 720))
                 #expect(!button.isBordered)
                 #expect(button.image != nil)
                 #expect(button.state == .off)
                 button.performClick(nil)
-                try await Task.sleep(for: .milliseconds(200))
-                #expect(button.state == .on)
-                let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-                content.cacheDisplay(in: content.bounds, to: bitmap)
+                #expect(await settled { button.state == .on })
+                let bitmap = try #require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
+                frame.cacheDisplay(in: frame.bounds, to: bitmap)
                 let png = try #require(bitmap.representation(using: .png, properties: [:]))
                 let file = "umc-preview-\(english)-\(empty ? "empty" : "populated").png"
-                try png.write(to: URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: file))
-                print("Captured", NSTemporaryDirectory() + file)
+                Attachment.record(Array(png), named: file)
                 button.performClick(nil)
-                try await Task.sleep(for: .milliseconds(120))
-                #expect(button.state == .off)
+                #expect(await settled { button.state == .off })
             }
         }
+    }
+
+    @Test func escapeDismissesSearchToolsAndRestoresTriggerFocus() async throws {
+        let host = NSHostingView(rootView: Color.clear
+            .umcTabTools("도구", findShortcut: true, inlineTrigger: true) { _ in
+                UMCSearchField("검색", text: .constant(""))
+            })
+        let window = ToolKeyboardTestWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 400, height: 280),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        let button = try #require(trigger(in: host))
+        button.performClick(nil)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(button.state == .on)
+        #expect((window.firstResponder as? NSTextView)?.isFieldEditor == true)
+
+        try window.sendKey("\u{1b}", code: 53)
+        await Task.yield()
+        #expect(button.state == .off)
+        #expect(window.firstResponder === button)
+    }
+
+    @Test func tabCyclesThroughOpenToolCommandsWithoutEnteringWorkspace() async throws {
+        let host = NSHostingView(rootView:
+            UMCFocusableButton("본문", action: {}) { _ in Text("본문") }
+                .umcTabTools("도구", inlineTrigger: true) { _ in
+                    Button("첫 도구") {}
+                    Button("두 번째 도구") {}
+                }
+        )
+        let window = ToolKeyboardTestWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 400, height: 280),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        let button = try #require(trigger(in: host))
+        func backgroundButton(in view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.accessibilityLabel() == "본문" {
+                return button
+            }
+            return view.subviews.lazy.compactMap { backgroundButton(in: $0) }.first
+        }
+        let workspace = try #require(backgroundButton(in: host))
+        try #require(window.makeFirstResponder(workspace))
+        button.performClick(nil)
+        try await Task.sleep(for: .milliseconds(200))
+        try #require(button.state == .on)
+        #expect(window.firstResponder === button)
+
+        try window.sendKey("\t", code: 48)
+        let first = try #require(window.firstResponder)
+        try window.sendKey("\t", code: 48)
+        let second = try #require(window.firstResponder)
+        #expect(first !== second)
+        #expect(first !== button && first !== workspace)
+        #expect(second !== button && second !== workspace)
+        try window.sendKey("\t", code: 48)
+        #expect(window.firstResponder === first)
+        try window.sendKey("\t", code: 48, modifiers: .shift)
+        #expect(window.firstResponder === second)
+    }
+
+    @Test func remountingToolSearchDoesNotStealCommandFocus() async throws {
+        let fixture = SearchToolFixtureState()
+        let host = NSHostingView(rootView: SearchToolFixture(state: fixture))
+        let window = ToolKeyboardTestWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 400, height: 280),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        let button = try #require(trigger(in: host))
+        button.performClick(nil)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect((window.firstResponder as? NSTextView)?.isFieldEditor == true)
+
+        try window.sendKey("\t", code: 48)
+        let disclosure = try #require(window.firstResponder)
+        fixture.expanded = true
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(window.firstResponder === disclosure)
+
+        try window.sendKey("\u{1b}", code: 53)
+        await Task.yield()
+        #expect(button.state == .off)
+        button.performClick(nil)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect((window.firstResponder as? NSTextView)?.isFieldEditor == true)
     }
 
     @Test func matchingCommandsReplaceTheDisplayedPageEvenFromTheSameTab() {
@@ -250,5 +366,41 @@ struct DataPreviewTests {
         #expect(changed.values.first { $0.id == message.id }?.reactions.first?.count == "3")
         let other = try await second.conversations.history(thread: "41", before: nil)
         #expect(initial.values == other.values)
+    }
+}
+
+@Observable private final class SearchToolFixtureState {
+    var expanded = false
+}
+
+private struct SearchToolFixture: View {
+    let state: SearchToolFixtureState
+
+    var body: some View {
+        Color.clear.umcTabTools("도구", findShortcut: true, inlineTrigger: true) { _ in
+            UMCSearchField("검색", text: .constant(""))
+                // Remount only the editor while the expanded group changes the panel height.
+                .id(state.expanded)
+            Button("필터") { state.expanded.toggle() }
+            if state.expanded { Button("대상") {} }
+        }
+    }
+}
+
+private final class ToolKeyboardTestWindow: NSWindow {
+    // The app test host runs in the background, so it has no system key window.
+    override var isKeyWindow: Bool { true }
+
+    func sendKey(
+        _ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []
+    ) throws {
+        for eventType in [NSEvent.EventType.keyDown, .keyUp] {
+            let key = try #require(NSEvent.keyEvent(
+                with: eventType, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                windowNumber: windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
+            ))
+            NSApp.sendEvent(key)
+        }
     }
 }

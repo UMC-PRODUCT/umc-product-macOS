@@ -13,6 +13,10 @@ public extension EnvironmentValues {
     @Entry var tabToolsDismissalRequest = 0
 }
 
+extension EnvironmentValues {
+    @Entry var isInToolPanel = false
+}
+
 public enum UMCToolPanelWidth: CGFloat {
     case standard = 300
     case wide = 390
@@ -20,7 +24,7 @@ public enum UMCToolPanelWidth: CGFloat {
 
 private extension EnvironmentValues {
     @Entry var hostsTabTools = false
-    @Entry var toolSearchFocusRequest: Int?
+    @Entry var toolSearchFocusRequest: ToolSearchFocusRequest?
 }
 
 private struct ToolPanelPreference: PreferenceKey {
@@ -55,6 +59,17 @@ public extension View {
     }
 }
 
+@MainActor
+private final class ToolSearchFocusRequest {
+    private var pending = true
+
+    func apply(to focus: FocusState<Bool>.Binding) {
+        guard pending else { return }
+        pending = false
+        focus.wrappedValue = true
+    }
+}
+
 private struct ToolSearchFocus: ViewModifier {
     @Environment(\.toolSearchFocusRequest) private var request
     @FocusState private var localFocus: Bool
@@ -64,10 +79,10 @@ private struct ToolSearchFocus: ViewModifier {
         let focus = binding ?? $localFocus
         content
             .focused(focus)
-            .task(id: request) {
-                guard request != nil else { return }
+            .task(id: request.map(ObjectIdentifier.init)) {
+                guard let request else { return }
                 await Task.yield()
-                if !Task.isCancelled { focus.wrappedValue = true }
+                if !Task.isCancelled { request.apply(to: focus) }
             }
     }
 }
@@ -84,10 +99,10 @@ private struct TabTools<Actions: View>: ViewModifier {
     @Environment(\.hostsTabTools) private var hasHost
     @Environment(\.self) private var environment
     @State private var presented = false
-    @State private var searchFocusRequest = 0
+    @State private var searchFocusRequest: ToolSearchFocusRequest?
     @State private var triggerFocus = UMCWindowButtonFocus()
+    @State private var commandFocus = ToolPanelFocus()
     @AccessibilityFocusState private var triggerAccessible: Bool
-    @FocusState private var panelFocused: Bool
 
     private var presentation: Binding<Bool> { externalPresentation ?? $presented }
 
@@ -113,6 +128,9 @@ private struct TabTools<Actions: View>: ViewModifier {
                 feature(content).umcTabToolsHost()
             }
         }
+        .onChange(of: presentation.wrappedValue, initial: true) { _, isPresented in
+            searchFocusRequest = isPresented ? ToolSearchFocusRequest() : nil
+        }
         .onDisappear { presentation.wrappedValue = false }
         .onChange(of: dismissalRequest) { presentation.wrappedValue = false }
         .onChange(of: isEnabled) { if !isEnabled { presentation.wrappedValue = false } }
@@ -135,9 +153,10 @@ private struct TabTools<Actions: View>: ViewModifier {
     private var trigger: some View {
         ToolsTrigger(
             title: title, presented: presentation.wrappedValue, findShortcut: findShortcut,
-            isEnabled: isEnabled, focus: triggerFocus, dismiss: dismissFromKeyboard,
+            isEnabled: isEnabled, focus: triggerFocus, commandFocus: commandFocus,
+            dismiss: dismissFromKeyboard,
             find: {
-                if presentation.wrappedValue { searchFocusRequest += 1 }
+                if presentation.wrappedValue { searchFocusRequest = ToolSearchFocusRequest() }
                 presentation.wrappedValue = true
             },
             activate: { if isEnabled { presentation.wrappedValue.toggle() } }
@@ -155,41 +174,30 @@ private struct TabTools<Actions: View>: ViewModifier {
                 .onTapGesture { presentation.wrappedValue = false }
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: UMCSpacing.value12) {
-                HStack {
-                    Text(title)
-                        .umcTypography(.title4Bold)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button("닫기", systemImage: "xmark", action: dismissFromKeyboard)
-                        .buttonStyle(.borderless)
-                        .labelStyle(.iconOnly)
-                        .frame(minWidth: 32, minHeight: 32)
-                        .focused($panelFocused)
-                }
-                ViewThatFits(in: .vertical) {
-                    commands.fixedSize(horizontal: false, vertical: true)
+            ToolPanelFocusHost(focus: commandFocus, width: width.rawValue) {
+                ToolPanelScrollLayout {
                     ScrollView { commands }
                         .scrollBounceBehavior(.basedOnSize)
                 }
             }
-            .padding(UMCSpacing.value20)
+            .padding(UMCSpacing.value12)
             .frame(maxWidth: width.rawValue, alignment: .leading)
-            .background(UMCColor.Custom.backgroundSurfaceWhite,
-                        in: .rect(cornerRadius: UMCRadius.value16))
+            .background {
+                RoundedRectangle(cornerRadius: UMCRadius.value16)
+                    .fill(UMCColor.Custom.backgroundSurfaceWhite)
+                    .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: UMCRadius.value16)
                     .strokeBorder(UMCColor.Semantic.borderNeutralWeak200, lineWidth: 1)
                     .allowsHitTesting(false)
             }
-            .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
             .foregroundStyle(UMCColor.Semantic.textNeutralDefault)
-            .focusSection()
             .accessibilityElement(children: .contain)
             .accessibilityLabel(title)
             .accessibilityAddTraits(.isModal)
-            .onAppear { if !findShortcut { panelFocused = true } }
-            .padding(UMCSpacing.value16)
+            .padding(.horizontal, UMCSpacing.value16)
+            .padding(.bottom, UMCSpacing.value16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
     }
@@ -199,9 +207,11 @@ private struct TabTools<Actions: View>: ViewModifier {
             actions { presentation.wrappedValue = false }
         }
         .environment(\.toolSearchFocusRequest, findShortcut ? searchFocusRequest : nil)
-        .buttonStyle(TabToolsButtonStyle())
+        .environment(\.isInToolPanel, true)
+        .umcTypography(.bodyRegular)
+        .buttonStyle(UMCToolPrimaryButtonStyle())
         .controlSize(.small)
-        .labelStyle(.titleAndIcon)
+        .labelStyle(ToolCommandLabelStyle())
     }
 
     private func dismissFromKeyboard() {
@@ -214,23 +224,103 @@ private struct TabTools<Actions: View>: ViewModifier {
 
 }
 
-public struct UMCToolPrimaryButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
+private struct ToolPanelScrollLayout: Layout {
+    func sizeThatFits(
+        proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) -> CGSize {
+        guard let scroll = subviews.first else { return .zero }
+        let ideal = scroll.sizeThatFits(.init(width: proposal.width, height: nil))
+        return CGSize(width: ideal.width, height: min(ideal.height, proposal.height ?? ideal.height))
+    }
 
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: .init(bounds.size))
+    }
+}
+
+@MainActor
+private final class ToolPanelFocus {
+    weak var host: NSView?
+
+    func move(from trigger: NSButton, backward: Bool) {
+        guard let host, let window = trigger.window, host.window === window else { return }
+        window.recalculateKeyViewLoop()
+        let responder = window.firstResponder
+        let editor = responder as? NSTextView
+        let control = editor?.isFieldEditor == true ? editor?.delegate as? NSView
+            : responder as? NSView
+        var current = control.flatMap { $0.isDescendant(of: host) ? $0 : nil } ?? trigger
+        var visited = Set<ObjectIdentifier>()
+        // Native pop-up buttons accept focus even when the default Tab loop skips them.
+        while let next = backward ? current.previousKeyView : current.nextKeyView,
+              visited.insert(ObjectIdentifier(next)).inserted {
+            if next !== host, next.isDescendant(of: host), next.acceptsFirstResponder,
+               !next.isHiddenOrHasHiddenAncestor, (next as? NSControl)?.isEnabled != false,
+               window.makeFirstResponder(next) {
+                return
+            }
+            current = next
+        }
+        window.makeFirstResponder(trigger)
+    }
+}
+
+/// Distinguishes the active panel's native key views from the workspace key views.
+private struct ToolPanelFocusHost<Content: View>: NSViewControllerRepresentable {
+    let focus: ToolPanelFocus
+    let width: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    struct Root: View {
+        let content: Content
+        let environment: EnvironmentValues
+
+        var body: some View { content.environment(\.self, environment).focusSection() }
+    }
+
+    func makeNSViewController(context: Context) -> NSHostingController<Root> {
+        let controller = NSHostingController(rootView: root(context))
+        focus.host = controller.view
+        return controller
+    }
+
+    func updateNSViewController(_ controller: NSHostingController<Root>, context: Context) {
+        controller.rootView = root(context)
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize, nsViewController controller: NSHostingController<Root>,
+        context: Context
+    ) -> CGSize? {
+        controller.sizeThatFits(in: proposal.replacingUnspecifiedDimensions(
+            by: CGSize(width: width, height: CGFloat.infinity)))
+    }
+
+    private func root(_ context: Context) -> Root {
+        Root(content: content(), environment: context.environment)
+    }
+}
+
+/// Keeps explicitly styled tool commands in the same row treatment as the other commands.
+public struct UMCToolPrimaryButtonStyle: PrimitiveButtonStyle {
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .umcTypography(.headlineBold)
-            .foregroundStyle(UMCColor.Semantic.textInverse)
-            .frame(maxWidth: .infinity, minHeight: 40)
-            .background(
-                configuration.isPressed ? UMCColor.Semantic.fillPrimaryInverseStrongHoverPressed
-                    : UMCColor.Semantic.fillPrimaryInverseStrong500,
-                in: .rect(cornerRadius: UMCRadius.value8)
-            )
-            .contentShape(.rect)
-            .opacity(isEnabled ? 1 : 0.5)
+        ToolKeyboardButton(configuration: configuration)
+    }
+}
+
+private struct ToolCommandLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: UMCSpacing.value8) {
+            configuration.icon
+                .frame(width: UMCSpacing.value16)
+                .foregroundStyle(UMCColor.Semantic.textNeutralMedium600)
+                .accessibilityHidden(true)
+            configuration.title
+        }
     }
 }
 
@@ -241,15 +331,62 @@ public struct UMCToolGroupHeading: View {
 
     public var body: some View {
         Text(title)
-            .umcTypography(.bodyRegular)
-            .foregroundStyle(.secondary)
+            .umcTypography(.subheadlineRegular)
+            .foregroundStyle(UMCColor.Semantic.textNeutralMedium600)
             .padding(.horizontal, UMCSpacing.value8)
             .padding(.top, UMCSpacing.value4)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
-private struct TabToolsButtonStyle: ButtonStyle {
+public struct UMCToolPicker<SelectionValue: Hashable, Options: View>: View {
+    private let title: String
+    private let selection: Binding<SelectionValue>
+    private let options: Options
+
+    public init(
+        _ title: String, selection: Binding<SelectionValue>, @ViewBuilder options: () -> Options
+    ) {
+        self.title = title
+        self.selection = selection
+        self.options = options()
+    }
+
+    public var body: some View {
+        HStack(spacing: UMCSpacing.value8) {
+            Text(title)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            Picker(title, selection: selection) { options }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .buttonStyle(.borderless)
+                .controlSize(.regular)
+                .toggleStyle(.automatic)
+                .tint(UMCColor.Semantic.textNeutralMedium600)
+        }
+        .padding(.horizontal, UMCSpacing.value8)
+        .frame(minHeight: 28)
+    }
+}
+
+private struct ToolKeyboardButton: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let configuration: PrimitiveButtonStyle.Configuration
+
+    var body: some View {
+        Button(configuration)
+            .buttonStyle(ToolButtonAppearance())
+            .focusable(isEnabled)
+            .onKeyPress(keys: [.space, .return]) { _ in
+                configuration.trigger()
+                return .handled
+            }
+    }
+}
+
+private struct ToolButtonAppearance: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Row(configuration: configuration)
     }
@@ -261,9 +398,11 @@ private struct TabToolsButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .umcTypography(.headlineRegular)
-                .padding(.horizontal, UMCSpacing.value12)
-                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                .umcTypography(.bodyRegular)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, UMCSpacing.value8)
+                .padding(.vertical, UMCSpacing.value4)
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                 .contentShape(.rect)
                 .background {
                     if isEnabled && (hovering || configuration.isPressed) {
@@ -284,6 +423,7 @@ private struct ToolsTrigger: NSViewRepresentable {
     let findShortcut: Bool
     let isEnabled: Bool
     let focus: UMCWindowButtonFocus
+    let commandFocus: ToolPanelFocus
     let dismiss: () -> Void
     let find: () -> Void
     let activate: () -> Void
@@ -308,7 +448,7 @@ private struct ToolsTrigger: NSViewRepresentable {
         button.isEnabled = isEnabled
         button.activate = activate
         button.find = find
-        button.observeEscape(when: presented, dismiss: dismiss)
+        button.observeKeyboard(when: presented, focus: commandFocus, dismiss: dismiss)
         let symbol = "slider.horizontal.3"
         button.state = presented ? .on : .off
         button.toolTitle = title
@@ -328,13 +468,13 @@ private struct ToolsTrigger: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ button: Control, coordinator: ()) {
-        button.stopObservingEscape()
+        button.stopObservingKeyboard()
     }
 
     final class Control: NSButton {
         private var hoverArea: NSTrackingArea?
         private var hovering = false
-        private var escapeMonitor: Any?
+        private var keyboardMonitor: Any?
         private var dismiss: (() -> Void)?
 
         override func updateTrackingAreas() {
@@ -393,25 +533,38 @@ private struct ToolsTrigger: NSViewRepresentable {
             }
         }
 
-        func observeEscape(when presented: Bool, dismiss: @escaping () -> Void) {
+        func observeKeyboard(
+            when presented: Bool, focus: ToolPanelFocus, dismiss: @escaping () -> Void
+        ) {
             self.dismiss = dismiss
             guard presented else {
-                stopObservingEscape()
+                stopObservingKeyboard()
                 return
             }
-            guard escapeMonitor == nil else { return }
-            escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard keyboardMonitor == nil else { return }
+            keyboardMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: .keyDown
+            ) { [weak self] event in
                 guard let self, let window, event.window === window, window.isKeyWindow,
-                      window.attachedSheet == nil, event.keyCode == 53 else { return event }
-                window.makeFirstResponder(self)
-                self.dismiss?()
-                return nil
+                      window.attachedSheet == nil else { return event }
+                let modifiers = event.modifierFlags
+                switch event.keyCode {
+                case 53:
+                    window.makeFirstResponder(self)
+                    self.dismiss?()
+                    return nil
+                case 48 where modifiers.intersection([.command, .control, .option]).isEmpty:
+                    focus.move(from: self, backward: modifiers.contains(.shift))
+                    return nil
+                default:
+                    return event
+                }
             }
         }
 
-        func stopObservingEscape() {
-            if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
-            escapeMonitor = nil
+        func stopObservingKeyboard() {
+            if let keyboardMonitor { NSEvent.removeMonitor(keyboardMonitor) }
+            keyboardMonitor = nil
             dismiss = nil
         }
 
@@ -430,6 +583,7 @@ private struct ToolsTrigger: NSViewRepresentable {
                 guard window?.isKeyWindow == true, window?.attachedSheet == nil else { return }
                 find?()
             } else {
+                window?.makeFirstResponder(self)
                 activate?()
             }
         }

@@ -66,6 +66,7 @@ private struct InputFieldStyle: ViewModifier {
 
 /// Shared search chrome. Custom editors keep their delegate, focus owner and submit behavior.
 public struct UMCSearchField<Editor: View>: View {
+    @Environment(\.isInToolPanel) private var isInToolPanel
     @Binding private var text: String
     @FocusState private var localFocus: Bool
     private var title = ""
@@ -106,11 +107,13 @@ public struct UMCSearchField<Editor: View>: View {
 
     public var body: some View {
         HStack(spacing: UMCSpacing.value8) {
-            Image(systemName: "magnifyingglass").accessibilityHidden(true)
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(iconColor)
+                .accessibilityHidden(true)
             if let editor {
                 editor.focusEffectDisabled()
             } else {
-                TextField(title, text: $text)
+                TextField(title, text: $text, prompt: panelPrompt)
                     .umcToolSearchFocus($localFocus)
                     .focusEffectDisabled()
                     .accessibilityLabel(label ?? title)
@@ -122,21 +125,42 @@ public struct UMCSearchField<Editor: View>: View {
                     action: clear
                 ) { _ in
                     Image(systemName: "xmark.circle.fill")
-                        .frame(minWidth: 24, minHeight: 28)
+                        .foregroundStyle(iconColor)
+                        .frame(minWidth: 24, minHeight: isInToolPanel ? 24 : 28)
                 }
             }
         }
         .textFieldStyle(.plain)
-        .umcTypography(.headlineRegular)
+        .umcTypography(isInToolPanel ? .bodyRegular : .headlineRegular)
         .foregroundStyle(foreground)
-        .padding(.horizontal, UMCSpacing.value16)
-        .frame(minHeight: 36)
-        .background(fill, in: Capsule(style: .circular))
-        .overlay {
-            Capsule(style: .circular)
-                .strokeBorder((externalFocus ?? localFocus) ? focusBorder : .clear)
-                .allowsHitTesting(false)
+        .padding(.horizontal, isInToolPanel ? UMCSpacing.value8 : UMCSpacing.value16)
+        .frame(minHeight: isInToolPanel ? 28 : 36)
+        .background {
+            if isInToolPanel {
+                searchBackground(
+                    RoundedRectangle(cornerRadius: UMCRadius.value6),
+                    fill: fill.mix(with: UMCColor.Custom.backgroundSurfaceWhite, by: 0.60)
+                )
+            } else {
+                searchBackground(Capsule(style: .circular), fill: fill)
+            }
         }
+    }
+
+    private var iconColor: Color {
+        isInToolPanel ? UMCColor.Semantic.textNeutralMedium600 : foreground
+    }
+
+    private var panelPrompt: Text? {
+        isInToolPanel ? Text(title).foregroundColor(iconColor) : nil
+    }
+
+    private func searchBackground(_ shape: some InsettableShape, fill: Color) -> some View {
+        shape.fill(fill)
+            .overlay {
+                shape.strokeBorder((externalFocus ?? localFocus) ? focusBorder : .clear)
+                    .allowsHitTesting(false)
+            }
     }
 
     private func clear() {

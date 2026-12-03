@@ -151,10 +151,14 @@ struct NoticeListStateTests {
         let model = NoticeBoardModel(repository: ListRepository())
         model.keyword = "제출한 검색어"
         model.part = "DESIGN"
+        #expect(model.audienceLabels == [
+            AppLocalization.string("챌린저"), AppLocalization.string("디자인"),
+        ])
         #expect(model.filterSummary(pinnedOnly: true).contains("제출한 검색어"))
-        #expect(model.filterSummary(pinnedOnly: true).contains("디자인"))
+        #expect(model.filterSummary(pinnedOnly: true).contains(AppLocalization.string("디자인")))
         model.tab = "CENTRAL_MEMBER"
-        #expect(!model.filterSummary(pinnedOnly: false).contains("디자인"))
+        #expect(model.audienceLabels == [AppLocalization.string("중앙 운영진")])
+        #expect(!model.filterSummary(pinnedOnly: false).contains(AppLocalization.string("디자인")))
     }
 
     @Test func sameFilterFailurePreservesRowsAndRetriesFailedPage() async throws {

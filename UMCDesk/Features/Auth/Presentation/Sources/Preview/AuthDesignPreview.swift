@@ -36,6 +36,11 @@ struct AuthDesignPreview: Identifiable {
             quote: "“자신을 믿으세요.\n모든 마음은 그 단단한\n현의 울림에 응답합니다.”", author: "랠프 월도 에머슨"
         ),
         .init(
+            id: AuthScreen.statusCheckFailed.id, title: "서버 오류가 발생했습니다", section: 1,
+            screen: .statusCheckFailed,
+            quote: "“자신을 믿으세요.\n모든 마음은 그 단단한\n현의 울림에 응답합니다.”", author: "랠프 월도 에머슨"
+        ),
+        .init(
             id: "633:9894", title: "로그인 실패", section: 1,
             screen: .loginFailure,
             quote: "“우리를 흔드는 것은\n사건 자체가 아니라,\n그 사건을 바라보는\n우리의 생각입니다.”", author: "에픽테토스"

@@ -131,12 +131,12 @@ public struct SettingsView: View {
                 }
                 .disabled(viewModel.isAccountBusy)
             }
+            if viewModel.profile != nil { Divider() }
             Button(AppLocalization.string("새로고침"), systemImage: "arrow.clockwise") {
                 dismiss()
                 Task { await viewModel.refreshProfile() }
             }
             .disabled(viewModel.isRefreshing || viewModel.isAccountBusy)
-            Divider()
             Button(AppLocalization.string("설정"), systemImage: "gearshape") {
                 dismiss()
                 viewModel.showSettings()

@@ -122,7 +122,8 @@ private struct Board: View {
         }
         .communitySplitContent()
         .background(UMCColor.Custom.backgroundDefault)
-        .umcTabTools(AppLocalization.string("커뮤니티 도구"), width: .wide, findShortcut: true) { dismiss in
+        .umcTabTools(AppLocalization.string("커뮤니티 도구"), width: .wide, findShortcut: true) {
+            dismiss in
             UMCSearchField(AppLocalization.string("제목·본문 검색"), text: $query,
                                accessibilityLabel: AppLocalization.string("게시글 검색"))
                 .onSubmit { dismiss(); selectResult() }
@@ -130,39 +131,22 @@ private struct Board: View {
                 dismiss()
                 creating = true
             }
-            .buttonStyle(UMCToolPrimaryButtonStyle())
+            Divider()
             if keyword.isEmpty {
-                Divider()
-                VStack(spacing: UMCSpacing.value8) {
-                    HStack {
-                        Text(AppLocalization.string("게시글 범위")).accessibilityHidden(true)
-                        Spacer(minLength: UMCSpacing.value8)
-                        Picker(AppLocalization.string("게시글 범위"), selection: $scope) {
-                            ForEach(CommunityPostScope.allCases, id: \.self) { scope in
-                                Text(scope.label).tag(scope)
-                            }
-                        }.labelsHidden().fixedSize().accessibilityLabel(AppLocalization.string("게시글 범위"))
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 28)
-                    if scope == .all {
-                        HStack {
-                            Text(AppLocalization.string("카테고리")).accessibilityHidden(true)
-                            Spacer(minLength: UMCSpacing.value8)
-                            Picker(AppLocalization.string("카테고리"), selection: $category) {
-                                Text(AppLocalization.string("전체")).tag(nil as CommunityPostCategory?)
-                                ForEach(CommunityPostCategory.allCases, id: \.self) {
-                                    Text($0.label).tag(Optional($0))
-                                }
-                            }.labelsHidden().fixedSize().accessibilityLabel(AppLocalization.string("카테고리"))
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 28)
+                UMCToolGroupHeading(AppLocalization.string("목록 보기"))
+                UMCToolPicker(AppLocalization.string("게시글 범위"), selection: $scope) {
+                    ForEach(CommunityPostScope.allCases, id: \.self) { scope in
+                        Text(scope.label).tag(scope)
                     }
                 }
-                .pickerStyle(.menu)
-                .buttonStyle(.borderless)
-                .tint(.primary)
-                .umcTypography(.subheadlineRegular)
-                .padding(.horizontal, UMCSpacing.value8)
+                if scope == .all {
+                    UMCToolPicker(AppLocalization.string("카테고리"), selection: $category) {
+                        Text(AppLocalization.string("전체")).tag(nil as CommunityPostCategory?)
+                        ForEach(CommunityPostCategory.allCases, id: \.self) {
+                            Text($0.label).tag(Optional($0))
+                        }
+                    }
+                }
             }
             if hasFilters {
                 Button(AppLocalization.string("필터 초기화"), systemImage: "arrow.counterclockwise") {

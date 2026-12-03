@@ -11,6 +11,7 @@ import CoreRouting
 import Foundation
 import ProjectWorkspaceDomain
 import SwiftUI
+import UMCFoundation
 
 public struct ProjectWorkspaceView: View {
     private struct Entry: Hashable {
@@ -177,29 +178,33 @@ struct WorkspaceDirectory: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollPosition($listPosition)
-                .umcTabTools("프로젝트 도구") { dismiss in
+                .umcTabTools(AppLocalization.string("프로젝트 도구")) { dismiss in
                     if let openMatching {
-                        Button("매칭에서 프로젝트 찾기", systemImage: "magnifyingglass") {
+                        Button(AppLocalization.string("매칭에서 프로젝트 찾기"),
+                               systemImage: "magnifyingglass") {
                             dismiss()
                             openMatching()
-                        }.buttonStyle(UMCToolPrimaryButtonStyle())
+                        }
                         Divider()
                     }
                     if !directory.failed, !directory.isOpening,
                        let projects = directory.projects, !projects.isEmpty {
-                        UMCToolGroupHeading("내 프로젝트")
-                        Button("프로젝트 목록", systemImage: "folder") {
+                        UMCToolGroupHeading(AppLocalization.string("내 프로젝트"))
+                        Button(AppLocalization.string("프로젝트 목록"), systemImage: "folder") {
                             dismiss()
                             listPosition.scrollTo(edge: .top)
                         }
                         if let recent = projects.first(where: { $0.id == recentProjectID }) {
-                            Button("이어서 작업 · \(recent.name)", systemImage: "clock") {
+                            Button(AppLocalization.string("이어서 작업 · \(recent.name)"),
+                                   systemImage: "clock") {
                                 dismiss()
                                 open(recent)
                             }
                         }
+                        Divider()
                     }
-                    Button("참여 상태 새로고침", systemImage: "arrow.clockwise") {
+                    Button(AppLocalization.string("참여 상태 새로고침"),
+                           systemImage: "arrow.clockwise") {
                         dismiss()
                         directory.requestRefresh()
                     }

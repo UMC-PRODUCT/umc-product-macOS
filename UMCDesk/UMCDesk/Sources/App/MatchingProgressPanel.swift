@@ -9,6 +9,7 @@ import CoreDesignSystem
 import CoreUIComponents
 import MatchingDomain
 import SwiftUI
+import UMCFoundation
 
 struct MatchingProgressPanel: View {
     let controller: MatchingProgressController
@@ -18,24 +19,29 @@ struct MatchingProgressPanel: View {
         progress
             .frame(maxWidth: 520, maxHeight: 254)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .umcTabTools("매칭 현황 도구", inlineTrigger: onClose == nil) { dismiss in
-                if controller.isSignedIn, controller.card != nil, let open = controller.openApplications {
-                    Button("내 지원 보기", systemImage: "doc.text") {
+            .umcTabTools(AppLocalization.string("매칭 현황 도구"), inlineTrigger: onClose == nil) {
+                dismiss in
+                let openApplications = controller.isSignedIn && controller.card != nil
+                    ? controller.openApplications : nil
+                let openExplorer = onClose ?? controller.openExplorer
+                if let openApplications {
+                    Button(AppLocalization.string("내 지원 보기"), systemImage: "doc.text") {
                         dismiss()
                         controller.closeExpanded()
-                        open()
+                        openApplications()
                     }
                 }
-                if let open = onClose ?? controller.openExplorer {
-                    Button("프로젝트 매칭으로 이동", systemImage: "person.2") {
+                if let openExplorer {
+                    Button(AppLocalization.string("프로젝트 매칭으로 이동"),
+                           systemImage: "person.2") {
                         dismiss()
                         controller.closeExpanded()
-                        open()
+                        openExplorer()
                     }
                 }
                 if controller.isSignedIn {
-                    Divider()
-                    Button("새로고침", systemImage: "arrow.clockwise") {
+                    if openApplications != nil || openExplorer != nil { Divider() }
+                    Button(AppLocalization.string("새로고침"), systemImage: "arrow.clockwise") {
                         dismiss()
                         Task { await controller.refreshOnce() }
                     }
