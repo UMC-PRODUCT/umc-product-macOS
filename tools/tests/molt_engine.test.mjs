@@ -1045,3 +1045,783 @@ test('stationary fire cannot finish the expedition even with both skills and rec
         assert.ok(game.siteIndex <= 1);
     }
 });
+
+// MARK: - Seeded expeditions, brood enemies, boss molt, hit stop and resonances
+
+function seeded(seed, lead = '검사', aid = null, difficulty) {
+    assert.equal(typeof context.MoltGame, 'function', 'The local game exposes its constructor');
+    return new context.MoltGame(lead, aid, difficulty, seed);
+}
+
+function packRun(game) {
+    return Array.from({ length: 12 }, (_, index) => {
+        game.packIndex = index & 1;
+        return game.packPattern({ index: index >> 1 }, { packs: [0, 0, 0] });
+    }).join('');
+}
+
+function bossRun(game, phase, count = 8) {
+    const boss = { phase, pattern: 0 };
+    return Array.from({ length: count }, (_, pattern) => {
+        boss.pattern = pattern;
+        return game.bossMove(boss);
+    });
+}
+
+function offers(game) {
+    return Array.from({ length: 3 }, () => {
+        game.offerAugments();
+        return [...game.cards];
+    });
+}
+
+test('the same seed reproduces offers, packs and boss order', () => {
+    const [first, second] = [seeded(2026), seeded(2026)];
+    assert.deepEqual(offers(first), offers(second));
+    const packs = packRun(first);
+    assert.equal(packs, packRun(second));
+    assert.equal(packs, '212012102012');
+    assert.deepEqual(bossRun(first, 3), bossRun(second, 3));
+    assert.equal(first.seed, 2026);
+});
+
+test('different seeds change the expedition', () => {
+    const [first, second] = [seeded(2026), seeded(2027)];
+    assert.equal(packRun(first), '212012102012');
+    assert.equal(packRun(second), '020121202012');
+    assert.notDeepEqual(offers(seeded(2026))[0], offers(seeded(2027))[0]);
+});
+
+test('an expedition without a seed keeps the reference order', () => {
+    const game = run();
+    assert.equal(game.seed, null);
+    assert.equal(packRun(game), '011220011220');
+    game.offerAugments();
+    assert.deepEqual([...game.cards], ['사냥 감각', '가벼운 발', '응급 회복']);
+    assert.deepEqual(bossRun(game, 3), [
+        'charge', 'volley', 'combo', 'charge', 'charge', 'volley', 'combo', 'charge'
+    ]);
+});
+
+test('a non-integer seed is rejected', () => {
+    for (const seed of [1.5, 'x', NaN]) {
+        assert.throws(() => seeded(seed),
+            { name: 'RangeError', message: /integer expedition seed/ });
+    }
+    assert.equal(seeded(-1).seed, 4294967295);
+});
+
+test('card choices do not disturb pack and boss streams', () => {
+    const [quiet, busy] = [seeded(2026), seeded(2026)];
+    for (let draw = 0; draw < 5; draw++) busy.cardRandom();
+    assert.equal(packRun(quiet), packRun(busy));
+    assert.deepEqual(bossRun(quiet, 3), bossRun(busy, 3));
+});
+
+test('seeded packs never repeat the previous pattern', () => {
+    for (const seed of [1, 7, 42, 2026]) {
+        const game = seeded(seed);
+        let previous = -1;
+        for (let draw = 0; draw < 40; draw++) {
+            const pattern = game.packPattern({ index: draw }, { packs: [0, 0, 0] });
+            assert.notEqual(pattern, previous, `seed ${seed} draw ${draw}`);
+            previous = pattern;
+        }
+    }
+});
+
+test('seeded expeditions 2026 and 42 finish in four to five minutes', t => {
+    for (const seed of [2026, 42]) {
+        for (const [difficulty, lead, aid, range, focus] of [
+            ['easy', '거너', '드루이드', 108, false],
+            ['normal', '검사', '드루이드', 40, true],
+            ['hard', '궁수', null, 104, false]
+        ]) {
+            const game = seeded(seed, lead, aid, difficulty);
+            for (let frame = 0; frame < 330 * 30 && game.phase === 'playing'; frame++) {
+                if (game.pendingAugments) assert.ok(chooseBuildAugment(game, focus));
+                const input = approach(game, range);
+                if (input.attack) {
+                    const nearest = game.enemies.reduce((gap, foe) => Math.min(
+                        gap, Math.hypot(foe.x - game.player.x, foe.y - game.player.y)
+                    ), Infinity);
+                    input.w = nearest < (lead === '궁수' ? 145 : 63);
+                    input.e = nearest < 160;
+                    input.r = nearest < 150 &&
+                        (game.enemies.length >= 2 || game.boss?.exposed > 0);
+                }
+                game.update(1 / 30, input);
+            }
+            t.diagnostic(`${seed} ${difficulty}: ${game.time.toFixed(2)}s`);
+            assert.equal(game.phase, 'won', `${seed} ${difficulty} ended at ${game.time}`);
+            assert.ok(game.time >= 240 && game.time <= 300, `${seed} ${difficulty} ${game.time}`);
+        }
+    }
+});
+
+function arena(lead = '검사', aid = null, difficulty, seed = null) {
+    const game = seeded(seed, lead, aid, difficulty);
+    game.enemies = [];
+    game.nextPackAt = Infinity;
+    return game;
+}
+
+function place(game, kind, x, y, extra = { recovery: 0 }) {
+    const foe = game.makeEnemy(kind, x, y);
+    Object.assign(foe, extra);
+    game.enemies.push(foe);
+    return foe;
+}
+
+function tick(game, input = {}, count = 1) {
+    for (let index = 0; index < count; index++) game.update(1 / 120, input);
+}
+
+function until(game, condition, input = {}, limit = 1200) {
+    let count = 0;
+    while (!condition() && count++ < limit) tick(game, input);
+    assert.ok(count <= limit, 'the condition was reached');
+    return count;
+}
+
+test('a spitter locks its aim before firing and leaves an opening', () => {
+    const game = arena();
+    const { player } = game;
+    const spitter = place(game, 'spitter', player.x + 120, player.y);
+    tick(game);
+    assert.equal(spitter.attack.kind, 'spit');
+    const attack = spitter.attack;
+    const home = player.y;
+    player.y = home + 20;
+    tick(game);
+    const tracked = Math.atan2(player.y - spitter.y, player.x - spitter.x);
+    assert.ok(attack.remaining > 0.3);
+    assert.ok(Math.abs(attack.angle - tracked) < 1e-9, 'the aim follows while remaining > 0.3');
+    until(game, () => attack.remaining <= 0.3);
+    const locked = attack.angle;
+    player.y = home;
+    tick(game);
+    assert.equal(attack.angle, locked, 'the aim stays put at 0.3 seconds or less');
+    until(game, () => spitter.attack === null);
+    assert.equal(player.hp, 100, 'a 20 px sidestep avoids the shot');
+    assert.equal(spitter.recovery, 1.6);
+    assert.equal(spitter.exposed, 1.6);
+
+    const standing = arena();
+    const target = place(standing, 'spitter', standing.player.x + 120, standing.player.y);
+    until(standing, () => target.attack?.kind === 'spit');
+    until(standing, () => target.attack === null);
+    assert.equal(standing.player.hp, 100 - target.damage, 'a player who stays is hit');
+});
+
+test('a spitter retreats inside 84 and stops when cornered', () => {
+    const open = arena();
+    const free = place(open, 'spitter', open.player.x + 60, open.player.y);
+    advance(open, 0.5);
+    assert.ok(Math.hypot(free.x - open.player.x, free.y - open.player.y) > 60);
+    assert.equal(free.attack, null);
+
+    const game = arena();
+    game.player.x = 90;
+    game.player.y = 270;
+    const wall = place(game, 'spitter', 30, 270);
+    assert.equal(Boolean(wall.cornered), false);
+    until(game, () => wall.cornered === true);
+    assert.equal(wall.x, 24, 'the spitter ended against the left wall');
+    tick(game);
+    assert.equal(wall.attack?.kind, 'spit', 'a cornered spitter starts its windup');
+});
+
+test('a burster hurts nearby enemies and counts as a kill', () => {
+    const game = arena();
+    const { player } = game;
+    const burster = place(game, 'burster', player.x + 25, player.y);
+    const beetle = place(game, 'beetle', player.x + 50, player.y, { recovery: 99 });
+    const boss = place(game, 'boss', player.x + 25, player.y + 20, { recovery: 99 });
+    Object.assign(boss, { phase: 1, pattern: 0 });
+    const bossHP = boss.hp;
+    const beetleHP = beetle.hp;
+    until(game, () => game.kills > 0);
+    assert.equal(beetle.hp, beetleHP - 30);
+    assert.equal(boss.hp, bossHP);
+    assert.equal(game.kills, 1);
+    assert.equal(game.xp, 1);
+    assert.equal(player.hp, 100 - burster.damage + 3, 'the blast damage, then the kill heal of 3');
+    tick(game, {}, 20);
+    assert.equal(game.xp, 1, 'the experience is paid once');
+
+    const away = arena();
+    const fuse = place(away, 'burster', away.player.x + 25, away.player.y);
+    until(away, () => fuse.attack?.kind === 'burst');
+    away.player.x -= 41;
+    until(away, () => away.kills > 0);
+    assert.equal(away.player.hp, 100);
+    assert.equal(away.kills, 1);
+});
+
+test('a burster fuse can be outrun or dodged', () => {
+    const outrun = arena();
+    const fuse = place(outrun, 'burster', outrun.player.x + 25, outrun.player.y);
+    tick(outrun);
+    assert.equal(fuse.attack.kind, 'burst');
+    assert.equal(fuse.attack.remaining, 0.6);
+    const [x, y] = [fuse.x, fuse.y];
+    while (fuse.attack) {
+        tick(outrun);
+        assert.deepEqual([fuse.x, fuse.y], [x, y], 'the fuse holds the burster in place');
+        if (outrun.player.x === 240) outrun.player.x -= 41;
+    }
+    assert.equal(outrun.player.hp, 100);
+
+    const rolled = arena();
+    const mine = place(rolled, 'burster', rolled.player.x + 25, rolled.player.y);
+    until(rolled, () => mine.attack?.kind === 'burst');
+    tick(rolled, {}, 60);
+    tick(rolled, { x: 1, dodge: true });
+    assert.ok(rolled.player.invulnerable > 0);
+    until(rolled, () => mine.attack === null, { x: 0 });
+    assert.ok(Math.hypot(mine.x - rolled.player.x, mine.y - rolled.player.y) <= 48,
+        'the roll ends inside the blast radius');
+    assert.equal(rolled.player.hp, 100);
+});
+
+test('a warder shields allies within 84 until it dies', () => {
+    const struck = (build) => {
+        const game = arena();
+        const target = place(game, 'mite', 300, 270, { recovery: 99 });
+        build(game, target);
+        const before = target.hp;
+        game.hit(target, { damage: 20 }, { slot: 'attack' });
+        return { lost: before - target.hp, target };
+    };
+    const alone = struck(() => {});
+    assert.equal(alone.lost, 20);
+    assert.equal(alone.target.warded, 0);
+    const near = struck((game, target) => place(game, 'warder', target.x + 80, target.y,
+        { recovery: 99 }));
+    assert.ok(Math.abs(near.lost - 20 * 0.55) < 0.01);
+    assert.equal(near.target.warded, 0.3);
+    const far = struck((game, target) => place(game, 'warder', target.x + 85, target.y,
+        { recovery: 99 }));
+    assert.equal(far.lost, 20);
+    const dead = struck((game, target) => {
+        place(game, 'warder', target.x + 40, target.y, { recovery: 99 }).hp = 0;
+    });
+    assert.equal(dead.lost, 20);
+
+    const game = arena();
+    const pair = place(game, 'warder', 300, 270, { recovery: 99 });
+    const partner = place(game, 'warder', 330, 270, { recovery: 99 });
+    const boss = place(game, 'boss', 320, 300, { recovery: 99, exposed: 9 });
+    const [pairHP, bossHP] = [pair.hp, boss.hp];
+    game.hit(pair, { damage: 20 }, { slot: 'attack' });
+    game.hit(boss, { damage: 20 }, { slot: 'attack' });
+    assert.equal(pairHP - pair.hp, 20, 'a warder never shields a warder');
+    assert.equal(bossHP - boss.hp, 20, 'the boss is never shielded');
+    assert.ok(partner.hp > 0);
+});
+
+test('zones introduce one new threat at a time', () => {
+    const common = new Set(['mite', 'beetle', 'nymph']);
+    const kinds = zone => {
+        const found = new Set();
+        const game = arena('거너');
+        for (const site of game.world.sites.filter(candidate => candidate.zone === zone)) {
+            const sweep = (setup) => {
+                game.siteIndex = site.index;
+                game.enemies = [];
+                game.nextPackAt = 0;
+                setup();
+                tick(game);
+                for (const foe of game.enemies) found.add(foe.kind);
+                if (game.quarry) found.add(`quarry:${game.quarry.kind}`);
+            };
+            if (site.kind === 'trace') {
+                for (const traceIndex of [0, 1, 2]) {
+                    sweep(() => {
+                        game.siteIndex = site.index;
+                        game.traceIndex = traceIndex;
+                        Object.assign(game.player, game.destination);
+                    });
+                }
+            } else if (site.kind === 'hunt') {
+                sweep(() => {
+                    game.quarry = null;
+                    game.packIndex = 0;
+                    Object.assign(game.player, { x: site.x, y: site.y });
+                });
+            } else {
+                for (const packIndex of [0, 1, 2, 3]) {
+                    sweep(() => {
+                        game.packIndex = packIndex;
+                        Object.assign(game.player, packIndex ? game.denPosition(site) : site);
+                    });
+                }
+            }
+        }
+        return found;
+    };
+    const [first, second, third, fourth] = [1, 2, 3, 4].map(kinds);
+    const quarry = new Set([first, second, third, fourth].flatMap(found =>
+        [...found].filter(kind => kind.startsWith('quarry:')).map(kind => kind.slice(7))));
+    for (const species of quarry) assert.ok(common.has(species), species);
+    assert.ok(quarry.size > 0);
+    const fresh = (found, ...earlier) => [...found].filter(kind =>
+        !kind.startsWith('quarry:') && !common.has(kind) && !earlier.some(set => set.has(kind)));
+    assert.deepEqual(fresh(first), []);
+    assert.deepEqual(fresh(second, first), ['spitter']);
+    assert.deepEqual(fresh(third, first, second), ['burster']);
+    assert.deepEqual(fresh(fourth, first, second, third), ['warder']);
+    assert.ok(!first.has('spitter') && !first.has('burster') && !first.has('warder'));
+    assert.ok(!second.has('burster') && !second.has('warder'));
+    assert.ok(!third.has('warder'));
+});
+
+function recorder(game) {
+    const seen = new Map();
+    const step = (input = {}) => {
+        tick(game, input);
+        for (const effect of game.effects) if (!seen.has(effect)) seen.set(effect, game.time);
+    };
+    return {
+        step,
+        count: kind => [...seen.keys()].filter(effect => effect.kind === kind).length,
+        channels: kind => [...seen.keys()].filter(effect => effect.kind === kind)
+            .map(effect => effect.channel),
+        times: kind => [...seen].filter(([effect]) => effect.kind === kind).map(([, at]) => at),
+    };
+}
+
+function bossArena({ difficulty, seed = null, gap = 300, phase = 1, pattern = 0 } = {}) {
+    const game = arena('검사', null, difficulty, seed);
+    const boss = game.makeEnemy('boss', game.player.x + gap, game.player.y);
+    Object.assign(boss, { phase, pattern, recovery: 0 });
+    game.boss = boss;
+    game.enemies.push(boss);
+    return { game, boss };
+}
+
+test('the boss sheds its shell at each phase and opens a weak point', () => {
+    const { game, boss } = bossArena();
+    assert.equal(boss.maxHP, 3200);
+    game.player.hp = 50;
+    boss.hp = boss.maxHP * 0.65;
+    boss.recovery = 0.05;
+    const molts = recorder(game);
+    for (let index = 0; index < 3; index++) molts.step();
+    assert.equal(boss.phase, 1, 'a boss still recovering does not shed yet');
+    while (boss.phase === 1) molts.step();
+    assert.equal(boss.phase, 2);
+    assert.equal(boss.molt, 1.5);
+    assert.equal(boss.exposed, 1.5);
+    assert.equal(boss.pattern, 0);
+    assert.equal(game.hitstop, 19);
+    assert.equal(molts.count('molt'), 1);
+    assert.equal(game.player.hp, 68);
+
+    boss.hp = boss.maxHP * 0.3;
+    while (boss.phase === 2) molts.step();
+    assert.equal(boss.phase, 3);
+    assert.equal(molts.count('molt'), 2);
+
+    const skipped = bossArena();
+    skipped.boss.hp = skipped.boss.maxHP * 0.3;
+    const once = recorder(skipped.game);
+    once.step();
+    assert.equal(skipped.boss.phase, 3, 'one stagger window can skip phase 2');
+    assert.equal(once.count('molt'), 1);
+});
+
+test('a molting boss takes unarmored damage and does not act', () => {
+    const struck = (molting) => {
+        const { game, boss } = bossArena({ gap: 60 });
+        boss.facing = Math.PI;
+        if (molting) {
+            boss.hp = boss.maxHP * 0.65;
+            tick(game);
+            assert.ok(boss.molt > 0);
+            boss.hp = boss.maxHP;
+        }
+        const before = boss.hp;
+        game.hit(boss, { damage: 20 }, { slot: 'attack' });
+        return before - boss.hp;
+    };
+    const plain = struck(false);
+    const molted = struck(true);
+    assert.ok(plain < 20 && molted > plain, `${molted} > ${plain}`);
+    assert.equal(molted, 20);
+
+    const { game, boss } = bossArena({ gap: 30 });
+    boss.hp = boss.maxHP * 0.65;
+    tick(game);
+    while (boss.molt > 0) {
+        assert.equal(boss.attack, null);
+        tick(game, {}, 1);
+    }
+});
+
+test('each phase follows its deck without a seed', () => {
+    const game = arena();
+    assert.deepEqual(bossRun(game, 1, 4), ['volley', 'combo', 'volley', 'combo']);
+    assert.deepEqual(bossRun(game, 2, 3), ['charge', 'volley', 'combo']);
+    assert.deepEqual(bossRun(game, 3, 4), ['charge', 'volley', 'combo', 'charge']);
+
+    const far = bossArena({ gap: 260, phase: 1, pattern: 0 });
+    tick(far.game);
+    assert.notEqual(far.boss.attack?.kind, 'volley', 'no volley beyond 240');
+    assert.equal(far.boss.pattern, 0);
+    const near = bossArena({ gap: 200, phase: 1, pattern: 0 });
+    tick(near.game);
+    assert.equal(near.boss.attack.kind, 'volley');
+    assert.equal(near.boss.pattern, 1);
+});
+
+test('glass shards fire one, two and three aimed shots', () => {
+    const expected = {
+        1: { windup: 0.8, gap: 0.5, damage: 14.4 },
+        2: { windup: 0.75, gap: 0.5, damage: 16.4 },
+        3: { windup: 0.6, gap: 0.42, damage: 18.4 },
+    };
+    for (const phase of [1, 2, 3]) {
+        const { game, boss } = bossArena({
+            gap: 200, phase, pattern: phase === 1 ? 0 : 1
+        });
+        const hits = [];
+        const real = game.hurtPlayer.bind(game);
+        game.hurtPlayer = (damage, source) => {
+            hits.push(damage);
+            real(damage, source);
+        };
+        const shards = recorder(game);
+        shards.step();
+        assert.equal(boss.attack.kind, 'volley');
+        assert.equal(boss.attack.shots, phase);
+        assert.equal(boss.attack.duration, expected[phase].windup);
+        const startedAt = game.time;
+        while (boss.attack) shards.step();
+        const times = shards.times('shard');
+        assert.equal(times.length, phase, `phase ${phase}`);
+        assert.ok(Math.abs(times[0] - startedAt - expected[phase].windup) < 0.02);
+        for (let index = 1; index < times.length; index++) {
+            assert.ok(Math.abs(times[index] - times[index - 1] - expected[phase].gap) < 0.02);
+        }
+        assert.equal(hits.length, phase);
+        for (const damage of hits) assert.ok(Math.abs(damage - expected[phase].damage) < 1e-9);
+        assert.equal(boss.recovery, 1);
+        assert.equal(boss.exposed, 1);
+    }
+});
+
+test('a seeded boss shuffles each deck cycle', () => {
+    const order = bossRun(seeded(2026), 3);
+    assert.deepEqual(order,
+        ['charge', 'combo', 'charge', 'volley', 'volley', 'charge', 'combo', 'charge']);
+    for (const cycle of [order.slice(0, 4), order.slice(4)]) {
+        const count = kind => cycle.filter(move => move === kind).length;
+        assert.deepEqual([count('charge'), count('volley'), count('combo')], [2, 1, 1]);
+    }
+});
+
+function spearArena(foes = 1) {
+    const game = arena('창술사');
+    const { player } = game;
+    const found = Array.from({ length: foes }, (_, index) => {
+        const angle = (index - (foes - 1) / 2) * 0.5;
+        const foe = place(game, 'beetle', player.x + 45 * Math.cos(angle),
+            player.y + 45 * Math.sin(angle), { recovery: 99 });
+        return foe;
+    });
+    return { game, found };
+}
+
+test('a skill hit freezes the fight for seven steps and a ready input cancels it', () => {
+    const { game, found: [beetle] } = spearArena();
+    tick(game, { special: true });
+    assert.ok(beetle.hp < beetle.maxHP, 'the Q struck the beetle');
+    assert.equal(game.hitstop, 7);
+    const frozen = {
+        time: game.time, x: beetle.x, y: beetle.y, cooldowns: { ...game.cooldowns },
+    };
+    for (let index = 0; index < 7; index++) game.update(1 / 120);
+    assert.equal(game.hitstop, 0);
+    assert.equal(game.time, frozen.time);
+    assert.deepEqual([beetle.x, beetle.y], [frozen.x, frozen.y]);
+    assert.deepEqual({ ...game.cooldowns }, frozen.cooldowns);
+    game.update(1 / 120);
+    assert.ok(Math.abs(game.time - frozen.time - 1 / 120) < 1e-9);
+
+    const { game: cancelled } = spearArena();
+    tick(cancelled, { special: true });
+    assert.equal(cancelled.hitstop, 7);
+    tick(cancelled, { w: true });
+    assert.equal(cancelled.hitstop, 0);
+    assert.ok(cancelled.effects.some(effect => effect.kind === 'cast' && effect.slot === 'w'));
+});
+
+test('one cast stops the fight once', () => {
+    const { game, found } = spearArena(3);
+    const serial = game.jolt.serial;
+    tick(game, { special: true });
+    assert.ok(found.every(foe => foe.hp < foe.maxHP), 'the Q struck all three');
+    assert.equal(game.jolt.serial, serial + 1);
+    tick(game, {}, 7);
+    assert.equal(game.hitstop, 0);
+    tick(game, { w: true });
+    assert.equal(game.jolt.serial, serial + 2, 'the second skill did land');
+    assert.equal(game.hitstop, 0, 'but it fell inside the 0.12 second lockout');
+});
+
+test('basic attacks and repeat hits never stop the fight', () => {
+    const game = arena();
+    const beetle = place(game, 'beetle', game.player.x + 40, game.player.y, { recovery: 99 });
+    beetle.hp = beetle.maxHP = 1e6;
+    game.augments.set('유리날개', 1);
+    const hits = recorder(game);
+    while (hits.channels('hit').filter(channel => channel === 'attack').length < 20) {
+        hits.step({ attack: true });
+        assert.equal(game.hitstop, 0);
+    }
+    assert.ok(hits.channels('hit').includes('echo'), 'repeat hits happened');
+    assert.equal(game.jolt.serial, 0);
+});
+
+test('ultimate, hurt, block and molt use their own lengths', () => {
+    const struck = (build) => {
+        const game = arena();
+        const beetle = place(game, 'beetle', game.player.x + 40, game.player.y, { recovery: 99 });
+        build(game, beetle);
+        return game;
+    };
+    const ultimate = struck((game, beetle) => {
+        game.armed.r = true;
+        game.hit(beetle, { damage: 5 }, { slot: 'r' });
+    });
+    assert.deepEqual([ultimate.hitstop, ultimate.jolt.strength], [11, 0.6]);
+    const hurt = struck((game, beetle) => game.hurtPlayer(10, beetle));
+    assert.deepEqual([hurt.hitstop, hurt.jolt.strength], [9, 0.5]);
+    const block = struck((game, beetle) => {
+        tick(game, { special: true });
+        assert.equal(game.hitstop, 0);
+        beetle.x += 500;
+        game.hurtPlayer(10, beetle);
+    });
+    assert.deepEqual([block.hitstop, block.jolt.strength], [11, 0.35]);
+    assert.equal(block.player.hp, 100);
+    const { game, boss } = bossArena();
+    boss.hp = boss.maxHP * 0.65;
+    tick(game);
+    assert.deepEqual([game.hitstop, game.jolt.strength], [19, 0.8]);
+});
+
+test('hit stop gives the same result at 30, 60 and 120 fps', () => {
+    const play = (rate) => {
+        const { game, found: [beetle] } = spearArena();
+        place(game, 'mite', game.player.x - 60, game.player.y);
+        for (let frame = 0; frame < rate * 4; frame++) {
+            const second = frame / rate;
+            const input = {};
+            if (second >= 1) input.x = -1;
+            if (second >= 0.1 && second < 0.1 + 1 / 30) input.special = true;
+            game.update(1 / rate, input);
+        }
+        return {
+            time: game.time, x: game.player.x, y: game.player.y, hp: game.player.hp,
+            foes: game.enemies.map(foe => foe.hp), beetle: beetle.hp, start: beetle.maxHP,
+        };
+    };
+    const [slow, medium, fast] = [30, 60, 120].map(play);
+    assert.ok(fast.beetle < fast.start, 'the Q struck the beetle');
+    assert.ok(fast.hp < 100, 'the mite landed a hit');
+    for (const other of [slow, medium]) {
+        assert.ok(Math.abs(other.time - fast.time) < 1e-9);
+        assert.ok(Math.abs(other.x - fast.x) < 1e-9);
+        assert.ok(Math.abs(other.y - fast.y) < 1e-9);
+        assert.ok(Math.abs(other.hp - fast.hp) < 1e-9);
+        assert.deepEqual(other.foes.map(hp => Math.round(hp * 1e6)),
+            fast.foes.map(hp => Math.round(hp * 1e6)));
+        assert.ok(Math.abs(other.beetle - fast.beetle) < 1e-9);
+    }
+});
+
+test('a held basic attack does not cancel hit stop', () => {
+    const { game } = spearArena();
+    tick(game, { special: true });
+    assert.equal(game.hitstop, 7);
+    for (let remaining = 6; remaining >= 0; remaining--) {
+        tick(game, { attack: true });
+        assert.equal(game.hitstop, remaining);
+    }
+});
+
+const specialCooldowns = {
+    '검사': 3.0, '암살자': 3.2, '창술사': 3.4, '격투가': 3.6, '해머 전사': 4.4,
+    '거너': 3.6, '궁수': 3.6, '포격수': 4.6, '원소술사': 4.0, '비전술사': 4.2,
+    '성기사': 5.0, '사령술사': 3.8, '드루이드': 5.0, '연금술사': 4.4, '엔지니어': 4.6,
+    '낫술사': 3.8, '채찍술사': 3.6, '원반 사냥꾼': 3.8, '변신술사': 3.0,
+};
+
+const resonancePairs = [
+    ['겹날개', '사냥 감각', '유리날개'], ['파고들기', '곧은 칼날', '균열 추적'],
+    ['별빛 순환', '전투 준비', '별빛 잔재'], ['구르는 갑각', '가벼운 발', '갑각 외투'],
+    ['깊은 숨', '응급 회복', '상처 봉합'], ['치고 빠지기', '긴 손잡이', '새벽 걸음'],
+];
+
+function rankAugments(game, ...names) {
+    for (const name of names) game.augments.set(name, 3);
+    return game;
+}
+
+test('every job has its own special cooldown', () => {
+    const skills = context.MoltGame.skills;
+    assert.deepEqual(
+        Object.fromEntries(jobs.map(job => [job, skills[job].special.cooldown])),
+        specialCooldowns
+    );
+    for (const job of jobs) {
+        const { special, w, r } = skills[job];
+        assert.ok(special.cooldown < w.cooldown, `${job} Q is shorter than W`);
+        assert.ok(r.cooldown >= 3 * special.cooldown, `${job} R is at least three Qs`);
+    }
+});
+
+test('each resonance needs both augments at rank three', () => {
+    for (const [name, first, second] of resonancePairs) {
+        for (const [firstRank, secondRank] of [[3, 2], [2, 3]]) {
+            const game = arena();
+            game.augments.set(first, firstRank);
+            game.augments.set(second, secondRank);
+            assert.deepEqual([...game.resonances], [], `${name} at ${firstRank}/${secondRank}`);
+        }
+        const game = rankAugments(arena(), first, second);
+        assert.deepEqual([...game.resonances], [name]);
+        const info = game.resonanceFor(first);
+        assert.deepEqual([info.name, info.partner, info.active], [name, second, true]);
+        assert.equal(typeof info.effect, 'string');
+        assert.ok(info.effect.length > 0);
+        assert.equal(game.resonanceFor(second).partner, first);
+        assert.equal(game.resonanceFor(second).effect, info.effect);
+    }
+});
+
+test('resonances change their own combat number', () => {
+    const echoRatio = (...names) => {
+        const game = rankAugments(arena(), ...names);
+        game.augments.set('유리날개', 3);
+        const attacks = [];
+        const resolve = game.resolve.bind(game);
+        game.resolve = (attack, style) => {
+            attacks.push({ damage: attack.damage, channel: style.channel });
+            return resolve(attack, style);
+        };
+        tick(game, { attack: true }, 1);
+        tick(game, {}, 60);
+        const basic = attacks.find(entry => entry.channel === 'attack');
+        const echo = attacks.find(entry => entry.channel === 'echo');
+        return echo.damage / basic.damage;
+    };
+    assert.ok(Math.abs(echoRatio('사냥 감각') - 0.77) < 1e-9, 'resonant echo');
+    const plain = arena();
+    plain.augments.set('사냥 감각', 2);
+    plain.augments.set('유리날개', 3);
+    assert.equal(plain.resonances.length, 0);
+
+    const strike = (...names) => {
+        const game = rankAugments(arena(), ...names);
+        const mite = place(game, 'mite', game.player.x + 30, game.player.y, { recovery: 99 });
+        mite.hp = mite.maxHP = 1e6;
+        const exposed = place(game, 'mite', game.player.x + 30, game.player.y, { recovery: 99 });
+        exposed.hp = exposed.maxHP = 1e6;
+        exposed.exposed = 1;
+        const stunned = place(game, 'mite', game.player.x + 30, game.player.y, { recovery: 99 });
+        stunned.hp = stunned.maxHP = 1e6;
+        stunned.stun = 1;
+        const loss = foe => {
+            const before = foe.hp;
+            game.hit(foe, { damage: 20 }, { slot: 'attack' });
+            return before - foe.hp;
+        };
+        return [loss(mite), loss(exposed), loss(stunned)];
+    };
+    const [plainLoss, exposedLoss, stunLoss] = strike('곧은 칼날', '균열 추적');
+    assert.ok(Math.abs(plainLoss - 20) < 1e-9);
+    assert.ok(Math.abs(exposedLoss - 23) < 1e-9);
+    assert.ok(Math.abs(stunLoss - 23) < 1e-9);
+    assert.ok(Math.abs(strike('곧은 칼날')[1] - 20) < 1e-9, 'one half is not enough');
+
+    const dodge = (...names) => {
+        const game = rankAugments(arena(), ...names);
+        tick(game, { dodge: true });
+        return game.player.invulnerable;
+    };
+    assert.ok(Math.abs(dodge('가벼운 발', '갑각 외투') - 0.34) < 1e-9);
+    assert.ok(Math.abs(dodge('가벼운 발') - 0.26) < 1e-9);
+
+    const rest = (...names) => {
+        const game = rankAugments(arena(), ...names);
+        const index = game.world.sites.findIndex((site, at, sites) =>
+            sites[at + 1] && sites[at + 1].zone !== site.zone);
+        game.siteIndex = index;
+        game.player.hp = 50;
+        game.completeSite(game.world.sites[index]);
+        return game.player.hp - 50;
+    };
+    assert.equal(rest('응급 회복', '상처 봉합'), 28);
+    assert.equal(rest('응급 회복'), 18);
+
+    const hurry = (...names) => {
+        const game = rankAugments(arena(), ...names);
+        const mite = place(game, 'mite', game.player.x + 30, game.player.y, { recovery: 99 });
+        mite.hp = mite.maxHP = 1e6;
+        game.hit(mite, { damage: 5 }, { slot: 'attack' });
+        return game.haste;
+    };
+    assert.equal(hurry('긴 손잡이', '새벽 걸음'), 0.4);
+    assert.equal(hurry('긴 손잡이'), 0);
+
+    const cast = (names, foes) => {
+        const game = rankAugments(arena(), ...names);
+        for (const [dx, dy] of foes) {
+            const foe = place(game, 'beetle', game.player.x + dx, game.player.y + dy,
+                { recovery: 99 });
+            foe.hp = foe.maxHP = 1e6;
+        }
+        game.cooldowns.special = 3;
+        tick(game, { r: true }, 1);
+        tick(game, {}, 90);
+        return game.cooldowns.special;
+    };
+    assert.equal(cast(['전투 준비', '별빛 잔재'], [[40, 0]]), 0);
+    assert.ok(cast(['전투 준비', '별빛 잔재'], []) > 0, 'a missed ultimate keeps it');
+    assert.ok(cast(['전투 준비'], [[40, 0]]) > 0, 'one half alone does not');
+});
+
+test('four augment kinds allow at most two resonances', () => {
+    const game = rankAugments(arena(), '사냥 감각', '유리날개', '곧은 칼날', '균열 추적');
+    assert.deepEqual([...game.resonances].sort(), ['겹날개', '파고들기'].sort());
+    const strangers = rankAugments(arena(), '사냥 감각', '곧은 칼날', '전투 준비', '가벼운 발');
+    assert.equal(strangers.resonances.length, 0);
+    for (const [, first, second] of resonancePairs) {
+        const paired = rankAugments(arena(), first, second);
+        const alone = rankAugments(arena(), first);
+        assert.equal(paired.describeAugment(first), alone.describeAugment(first));
+        assert.equal(paired.describeAugment(second), rankAugments(arena(), second)
+            .describeAugment(second));
+    }
+});
+
+test('the elementalist names its aid and special separately', () => {
+    assert.equal(context.MoltGame.skills['원소술사'].special.name, '연쇄 번개');
+});
+
+test('emergency recovery keeps its diminishing table', () => {
+    const game = arena();
+    const maxima = [];
+    for (let pick = 0; pick < 12; pick++) {
+        game.cards = ['응급 회복'];
+        game.pendingAugments = 1;
+        assert.equal(game.choose(0), true);
+        maxima.push(game.player.maxHP);
+    }
+    assert.deepEqual(maxima.slice(0, 3), [115, 127, 136]);
+    assert.equal(game.player.maxHP, 160);
+});

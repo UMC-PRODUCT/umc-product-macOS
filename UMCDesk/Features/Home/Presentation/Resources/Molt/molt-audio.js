@@ -50,6 +50,8 @@
     let previousBossAttack;
     let previousAid = 0;
     let ultimatePending;
+    let bedLevel = 1;
+    let heardAttacks = new WeakSet();
 
     const jobCue = (job, slot) => "job:" + job + ":" + slot;
     const aidCue = job => jobCue(job, job === "원소술사" ? "aid" : "q");
@@ -151,6 +153,7 @@
         const buffer = buffers.get("forest");
         if (scene !== "combat" || context?.state !== "running" || !buffer || ambience) return;
         ambience = connectVoice(buffer, .56);
+        bedLevel = 1;
         ambience.beganAt = context.currentTime;
         ambience.source.loop = true;
         ambience.gain.gain.value = 0;
@@ -217,9 +220,10 @@
         previousBossAttack = undefined;
         previousAid = 0;
         ultimatePending = undefined;
+        heardAttacks = new WeakSet();
     }
 
-    function observe({ lead, aid, player, effects, boss, cooldowns }) {
+    function observe({ lead, aid, player, effects, boss, cooldowns, enemies = [] }) {
         if (scene === "combat") warm(lead, aid);
         const pan = x => Math.max(-.5, Math.min(.5, (x - player.x) / 360));
         const attack = boss?.attack;
@@ -246,6 +250,8 @@
                 // The release sample carries the remaining beats of this cast.
                 ultimatePending = undefined;
                 play(jobCue(job, "r"), pan(x), abilities.r);
+            } else if (kind === "molt") {
+                play("bossArrival", pan(x));
             } else if (kind === "hurt" || kind === "block" || kind === "hit") {
                 play(kind, pan(x));
             } else if (kind === "dodge" && slot === "dodge") {
@@ -260,8 +266,25 @@
                 }
             }
         }
+        for (const enemy of enemies) {
+            const telegraph = enemy.attack;
+            if (!telegraph || heardAttacks.has(telegraph)) continue;
+            heardAttacks.add(telegraph);
+            if (telegraph.kind !== "spit" && telegraph.kind !== "burst") continue;
+            // Priority 3 keeps a telegraph from pushing out damage or boss cues.
+            const loudness = telegraph.kind === "burst" ? .6 : .42;
+            play("wing", pan(enemy.x), ["brood", 3, loudness, .25]);
+        }
         if (aid && cooldowns.aid > previousAid + .03) play(aidCue(aid), 0, abilities.aid);
         previousAid = cooldowns.aid;
+
+        const bed = boss?.hp > 0 ? (boss.phase === 3 || boss.molt > 0 ? 3 : 2)
+            : enemies.some(enemy => enemy.hp > 0) ? 1 : 0;
+        if (ambience && bed !== bedLevel) {
+            bedLevel = bed;
+            const volume = [.46, .56, .62, .66][bed];
+            ambience.gain.gain.setTargetAtTime(volume, context.currentTime, .4);
+        }
     }
 
     globalThis.MoltAudio = { unlock, setScene, play, reset, observe };

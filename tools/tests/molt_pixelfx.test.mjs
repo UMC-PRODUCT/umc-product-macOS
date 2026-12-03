@@ -1090,3 +1090,194 @@ test('lob shadows follow flight, then depth effects land and deploy at engine po
     assert.deepEqual([detonation.x, detonation.y], [mine.x, mine.y]);
     assert.ok(evaluate("!game.effects.some(effect => effect.kind === 'install')"));
 });
+
+// MARK: - Brood enemies, boss molt, camera shake, seed and resonance text
+
+const broodHarness = options => {
+    const harness = makeHarness(options);
+    harness.evaluate(`
+        game = new MoltGame('해머 전사');
+        broodSheet.naturalWidth = 128;
+        broodSheet.naturalHeight = 96;
+        var broodDraws = [];
+        const sheetDraw = ctx.drawImage;
+        ctx.drawImage = function (image, ...args) {
+            if (image === broodSheet) broodDraws.push({ args, filter: ctx.filter });
+            return sheetDraw.call(this, image, ...args);
+        };
+    `);
+    return harness;
+};
+
+const broodEnemy = (kind, attack = null, extra = {}) => JSON.stringify({
+    kind, x: 200, y: 140, hp: 20, maxHP: 20, elite: false, flash: 0, stun: 0, slow: 0,
+    attack, exposed: 0, warded: 0, facing: 0, ...extra
+});
+
+const cameraOf = evaluate => JSON.parse(
+    evaluate('JSON.stringify(followCamera(game.world, game.player))'));
+
+const drawBrood = (evaluate, enemy) => {
+    evaluate(`broodDraws.length = 0; drawCreeper(${enemy}, 1);`);
+    return evaluate('broodDraws.map(({ args, filter }) => ({ row: args[1], filter }))');
+};
+
+const cameraTranslate = primitives => {
+    const start = primitives.findIndex(([method]) => method === 'setTransform');
+    return primitives.slice(start).find(([method]) => method === 'translate').slice(1);
+};
+
+test('new enemy effects ignore their hit shape', () => {
+    const { frames, primitives, context, evaluate } = makeHarness({ trace: true });
+    evaluate(`game = new MoltGame('해머 전사');`);
+    for (const kind of ['spit', 'shard', 'burst', 'molt']) {
+        context.effectFixture = {
+            kind, x: 240, y: 158, angle: .4, color: '#c2f292', duration: .4, remaining: .25
+        };
+        const render = (radius, width) => {
+            primitives.length = frames.length = 0;
+            Object.assign(context.effectFixture, { radius, width });
+            evaluate('drawEffect(effectFixture)');
+            return [...primitives, ...frames];
+        };
+        const wide = render(180, 2.7);
+        assert.ok(wide.length > 0, `${kind} draws something`);
+        assert.deepEqual(wide, render(30, .5), kind);
+    }
+});
+
+test('new brood kinds draw from the existing sheet with their own tint', () => {
+    const { evaluate } = broodHarness();
+    const filters = {};
+    for (const kind of ['mite', 'spitter', 'burster', 'warder']) {
+        const draws = drawBrood(evaluate, broodEnemy(kind));
+        assert.equal(draws.length, 1, `${kind} draws the sheet once`);
+        assert.equal(draws[0].row, kind === 'warder' ? 48 : 0, kind);
+        filters[kind] = draws[0].filter;
+    }
+    const elite = drawBrood(evaluate, broodEnemy('mite', null, { elite: true }))[0].filter;
+    const tints = [filters.spitter, filters.burster, filters.warder];
+    assert.equal(new Set([...tints, elite]).size, 4, 'three kinds and the elite differ');
+    assert.ok(tints.every(tint => tint && tint !== filters.mite));
+});
+
+test('reduced motion removes shake and brood flicker but keeps the cue', () => {
+    const { primitives, preference, evaluate } = broodHarness({ trace: true });
+    preference.matches = true;
+    evaluate('start(); game.enemies = []; tick(0);');
+    for (const [steps, strength] of [[7, .3], [9, .5], [19, .8]]) {
+        evaluate(`game.impact(${steps}, ${strength}, 0); tick(16);`);
+        primitives.length = 0;
+        evaluate('render();');
+        const camera = cameraOf(evaluate);
+        const [x, y] = cameraTranslate(primitives);
+        assert.ok(x === -camera.x && y === -camera.y, `strength ${strength}`);
+    }
+    const fuse = remaining => ({ remaining, duration: .6, angle: 0, kind: 'burst' });
+    const filters = [.5, .2].map(remaining => {
+        return drawBrood(evaluate, broodEnemy('burster', fuse(remaining)))[0].filter;
+    });
+    assert.equal(filters[0], filters[1], 'the fuse holds one tint');
+    assert.ok(filters[0].includes('brightness'), 'the fuse stays lit');
+    primitives.length = 0;
+    const spit = { remaining: .2, duration: .6, angle: 0, kind: 'spit' };
+    evaluate(`drawCreeper(${broodEnemy('spitter', spit)}, 1);`);
+    assert.ok(primitives.some(([method, ...args]) => method === 'fillRect' &&
+        args[0] === 208 && args[1] === 130 && args[2] === 1 && args[3] === 1), 'glint pixel');
+});
+
+test('camera shake stays within four pixels and settles', () => {
+    const { primitives, evaluate } = broodHarness({ trace: true });
+    evaluate('start(); augmentPanel.hidden = true; game.enemies = []; tick(0);');
+    const offset = () => {
+        primitives.length = 0;
+        evaluate('render();');
+        const camera = cameraOf(evaluate);
+        const [x, y] = cameraTranslate(primitives);
+        return [x + camera.x, y + camera.y];
+    };
+    const before = evaluate(`JSON.stringify(followCamera(game.world, game.player))`);
+    evaluate('game.impact(19, .8, 0); tick(16);');
+    const [shakeX, shakeY] = offset();
+    assert.ok(Number.isInteger(shakeX) && Number.isInteger(shakeY));
+    assert.ok(Math.abs(shakeX) <= 4 && Math.abs(shakeY) <= 4);
+    assert.ok(Math.abs(shakeX) + Math.abs(shakeY) > 0, 'the molt frame moves the view');
+    assert.equal(evaluate(`JSON.stringify(followCamera(game.world, game.player))`), before);
+    evaluate('tick(316);');
+    const [settledX, settledY] = offset();
+    assert.ok(settledX === 0 && settledY === 0, 'settled after 0.3 s');
+    evaluate('game.impact(19, .8, 0); tick(332); pause();');
+    const [pausedX, pausedY] = offset();
+    assert.ok(pausedX === 0 && pausedY === 0, 'paused redraw');
+    assert.equal(evaluate(`JSON.stringify(followCamera(game.world, game.player))`), before);
+});
+
+test('the elementalist aid label stays 얼음창 while its special is 연쇄 번개', () => {
+    const { evaluate } = makeHarness();
+    evaluate(`lead.value = '해머 전사'; aid.value = '원소술사'; start();`);
+    assert.equal(evaluate(`byId('aidControl').textContent`), '얼음창');
+    evaluate(`lead.value = '원소술사'; aid.value = ''; start();`);
+    assert.equal(evaluate(`techniqueButtons.get('special').name.textContent`), '연쇄 번개');
+});
+
+test('the result shows the seed only for seeded expeditions', () => {
+    const { evaluate } = makeHarness();
+    evaluate(`start(); augmentPanel.contains = () => false;`);
+    evaluate(`game.phase = 'won'; showOverlay('won');`);
+    assert.equal(evaluate('game.seed'), null);
+    assert.equal(evaluate(`byId('overlaySeedRow').hidden`), true);
+    evaluate(`modal = null; game.seed = 0x7EA; showOverlay('won');`);
+    assert.equal(evaluate(`byId('overlaySeedRow').hidden`), false);
+    assert.equal(evaluate(`byId('overlaySeed').textContent`), '000007EA');
+});
+
+test('resonance text appears on a card and in the result list', () => {
+    const { context, evaluate } = makeHarness();
+    evaluate(`start(); augmentPanel.contains = () => false; augmentPanel.hidden = true;`);
+    const { getContext } = context.document.createElement();
+    const node = () => {
+        const item = {
+            children: [], textContent: '', className: '', dataset: {}, style: {}, getContext,
+            width: 480, height: 270,
+            setAttribute() {}, addEventListener() {}, focus() {},
+            append(...children) { item.children.push(...children); },
+            replaceChildren(...children) { item.children = children; }
+        };
+        return item;
+    };
+    const texts = item => [String(item.textContent), ...(item.children ?? []).flatMap(texts)];
+    context.document.createElement = node;
+    evaluate(`
+        game.augments.set('사냥 감각', 3);
+        game.augments.set('유리날개', 3);
+        game.pendingAugments = 1;
+        game.cards = ['유리날개', '응급 회복', '사냥 감각'];
+        game.cardDescriptions = game.cards.map(name => game.describeAugment(name));
+        for (const id of ['cards', 'augmentRanks']) {
+            const holder = byId(id);
+            holder.children = [];
+            holder.append = (...children) => holder.children.push(...children);
+            holder.replaceChildren = (...children) => { holder.children = children; };
+        }
+        toggleAugments();
+    `);
+    const cards = evaluate(`byId('cards')`).children.map(texts);
+    assert.ok(cards[0].includes('공명 발동 · 겹날개 — 반복 피해 +12%p'));
+    assert.ok(cards[2].includes('공명 발동 · 겹날개 — 반복 피해 +12%p'));
+    assert.ok(!cards[1].some(text => text.includes('공명')), 'unrelated card');
+    evaluate(`closeAugments(false); showOverlay('won');`);
+    const list = evaluate(`byId('augmentRanks')`).children.map(texts).flat();
+    assert.ok(list.includes('공명 · 겹날개'));
+});
+
+test('the boss banner names the molt', () => {
+    const { evaluate } = makeHarness();
+    evaluate(`
+        start();
+        game.boss = { phase: 2, hp: 300, maxHP: 300, x: 150, y: 60, molt: 1 };
+        render();
+    `);
+    assert.equal(evaluate(`byId('bossPhase').textContent`), '탈피 중 · 약점 노출');
+    evaluate('game.boss.molt = 0; render();');
+    assert.equal(evaluate(`byId('bossPhase').textContent`), '2단계 · 도약 돌진');
+});
