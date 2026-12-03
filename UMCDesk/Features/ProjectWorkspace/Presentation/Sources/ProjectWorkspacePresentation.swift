@@ -119,13 +119,9 @@ struct WorkspaceDirectory: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: UMCSpacing.value24) {
-                        ViewThatFits(in: .horizontal) {
-                            HStack {
-                                heading
-                                Spacer()
-                                matchingButton
-                            }
-                            VStack(alignment: .leading) { heading; matchingButton }
+                        if let openMatching {
+                            Button("매칭에서 찾기", systemImage: "person.2", action: openMatching)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
                         }
                         if directory.failed {
                             ContentUnavailableView {
@@ -228,20 +224,6 @@ struct WorkspaceDirectory: View {
 
     private func open(_ project: WorkspaceProject) {
         if let selectProject { selectProject(project.id) } else { directory.open(project) }
-    }
-
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: UMCSpacing.value4) {
-            Text("프로젝트").umcTypography(.largeTitle3Bold)
-                .accessibilityAddTraits(.isHeader)
-        }
-    }
-
-    @ViewBuilder
-    private var matchingButton: some View {
-        if let openMatching {
-            Button("매칭에서 찾기", systemImage: "person.2", action: openMatching)
-        }
     }
 }
 

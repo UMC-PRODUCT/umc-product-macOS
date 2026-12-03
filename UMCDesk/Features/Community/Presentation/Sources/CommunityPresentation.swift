@@ -121,7 +121,6 @@ private struct ThreadBrowser: View {
     var body: some View {
         HSplitView {
             VStack(alignment: .leading, spacing: UMCSpacing.value12) {
-                Text("스레드").umcTypography(.title1Bold)
                 ThreadSearchField(query: $query, focusRequest: focusRequest, selectResult: selectFirst)
                     .disabled(toolsOpen)
                 if filter != .all || participation != .all {
