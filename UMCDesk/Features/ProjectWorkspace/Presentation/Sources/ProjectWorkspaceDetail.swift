@@ -10,6 +10,7 @@ import CoreDesignSystem
 import Foundation
 import ProjectWorkspaceDomain
 import SwiftUI
+import UMCFoundation
 
 private enum WorkFilter: String, CaseIterable, Identifiable {
     case mine = "내 작업"
@@ -116,47 +117,40 @@ struct ProjectWorkspaceDetail: View {
                 }
             }
         }
-        .umcTabTools("프로젝트 도구") { dismiss in
+        .umcTabTools(AppLocalization.string("프로젝트 도구")) { dismiss in
             if record != nil {
-                Button("한 줄 할 일 추가", systemImage: "plus") {
+                Button(AppLocalization.string("한 줄 할 일 추가"), systemImage: "plus") {
                     dismiss()
                     sheet = .addTodo
-                }.buttonStyle(UMCToolPrimaryButtonStyle())
-                Divider()
-                UMCToolGroupHeading("작업 보기")
-                ForEach(WorkFilter.allCases) { choice in
-                    Button {
-                        filter = choice
-                    } label: {
-                        HStack {
-                            Text(choice.toolTitle)
-                            Spacer()
-                            if filter == choice { Image(systemName: "checkmark") }
-                        }
-                    }
-                    .accessibilityAddTraits(filter == choice ? .isSelected : [])
                 }
                 Divider()
-                UMCToolGroupHeading("연결과 팀")
-                Button("GitHub · Figma 연결 관리", systemImage: "link") {
+                UMCToolPicker(AppLocalization.string("작업 보기"), selection: $filter) {
+                    ForEach(WorkFilter.allCases) { choice in
+                        Text(AppLocalization.string(.init(choice.toolTitle))).tag(choice)
+                    }
+                }
+                Divider()
+                UMCToolGroupHeading(AppLocalization.string("연결과 팀"))
+                Button(AppLocalization.string("GitHub · Figma 연결 관리"), systemImage: "link") {
                     dismiss()
                     sheet = .connections
                 }
                 if teamContent != nil, !membershipFailed {
-                    Button("매칭 팀 구성 보기", systemImage: "person.2") {
+                    Button(AppLocalization.string("매칭 팀 구성 보기"), systemImage: "person.2") {
                         dismiss()
                         sheet = .team
                     }
                 }
                 Divider()
             }
-            Button("참여 상태 새로고침", systemImage: "arrow.clockwise") {
+            Button(AppLocalization.string("참여 상태 새로고침"), systemImage: "arrow.clockwise") {
                 dismiss()
                 refreshMembership()
             }
             if !data.isEmpty {
                 Divider()
-                Button("개인 기록 삭제", systemImage: "trash", role: .destructive) {
+                Button(AppLocalization.string("개인 기록 삭제"), systemImage: "trash",
+                       role: .destructive) {
                     dismiss()
                     showsDeleteConfirmation = true
                 }

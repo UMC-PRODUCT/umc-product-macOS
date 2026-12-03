@@ -180,8 +180,6 @@ private struct ThreadBrowser: View {
             }
         }
         .umcTabTools(AppLocalization.string("스레드 도구"), width: .wide, isPresented: $toolsOpen) { dismiss in
-            Text(AppLocalization.string("대화를 찾고 새로운 공간을 만드세요."))
-                .font(.caption).foregroundStyle(.secondary)
             ThreadSearchField(query: $query, focusRequest: 1, placeholder: "제목, 소개 검색") {
                 dismiss()
                 selectFirst()
@@ -340,21 +338,16 @@ struct ThreadBrowserTools: View {
 
     var body: some View {
         Button(AppLocalization.string("스레드 만들기"), systemImage: "plus.bubble", action: create)
-            .buttonStyle(UMCToolPrimaryButtonStyle())
         Divider()
         UMCToolGroupHeading(AppLocalization.string("목록 보기"))
-        Menu {
-            Picker(AppLocalization.string("분류"), selection: $filter) {
-                ForEach(ThreadListFilter.allCases, id: \.self) { Text($0.title).tag($0) }
-            }.pickerStyle(.inline)
-            Divider()
-            Picker(AppLocalization.string("참여 상태"), selection: $participation) {
-                ForEach(ThreadParticipationFilter.allCases, id: \.self) { Text(AppLocalization.string(.init($0.rawValue))).tag($0) }
-            }.pickerStyle(.inline)
-        } label: {
-            Label(AppLocalization.string("분류 · 참여 상태 필터"), systemImage: "line.3.horizontal.decrease")
+        UMCToolPicker(AppLocalization.string("분류"), selection: $filter) {
+            ForEach(ThreadListFilter.allCases, id: \.self) { Text($0.title).tag($0) }
         }
-        .toggleStyle(.automatic)
+        UMCToolPicker(AppLocalization.string("참여 상태"), selection: $participation) {
+            ForEach(ThreadParticipationFilter.allCases, id: \.self) {
+                Text(AppLocalization.string(.init($0.rawValue))).tag($0)
+            }
+        }
         Button(AppLocalization.string("전체 스레드"), systemImage: "list.bullet", action: showAll)
     }
 }

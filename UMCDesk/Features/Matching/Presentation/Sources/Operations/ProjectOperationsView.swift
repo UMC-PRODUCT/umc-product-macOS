@@ -9,6 +9,7 @@ import CoreDesignSystem
 import CoreUIComponents
 import MatchingDomain
 import SwiftUI
+import UMCFoundation
 import UniformTypeIdentifiers
 
 private enum ProjectPage: String, CaseIterable {
@@ -110,21 +111,21 @@ struct ProjectOperationsView<Header: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(UMCSpacing.value24)
         }
-        .umcTabTools("매칭 도구", width: .wide) { dismiss in
+        .umcTabTools(AppLocalization.string("매칭 도구")) { dismiss in
             if case .loaded(let (project, flags)) = details.phase, project.id == projectId {
                 ownerTools(flags: flags, dismiss: dismiss)
             }
-            UMCToolGroupHeading("프로젝트 관리")
-            Button("관리 프로젝트 목록", systemImage: "folder") {
+            UMCToolGroupHeading(AppLocalization.string("프로젝트 관리"))
+            Button(AppLocalization.string("관리 프로젝트 목록"), systemImage: "folder") {
                 dismiss()
                 close()
             }
             if case .loaded(let (project, flags)) = details.phase, project.id == projectId {
                 if flags[.team]?.allowed == true, flags[.transfer]?.allowed == true {
-                    pageButton("소유권 양도", .team, dismiss)
+                    pageButton("소유권 양도", "person.crop.circle.badge.clock", .team, dismiss)
                 }
                 if [.complete, .abort, .delete].contains(where: { flags[$0]?.allowed == true }) {
-                    pageButton("프로젝트 상태 관리", .state, dismiss)
+                    pageButton("프로젝트 상태 관리", "gearshape", .state, dismiss)
                 }
             }
         }
@@ -152,35 +153,41 @@ struct ProjectOperationsView<Header: View>: View {
                                          dismiss: @escaping () -> Void) -> some View {
         let canForm = flags[.formRead]?.allowed == true || flags[.formCreate]?.allowed == true
         let canReview = flags[.publish]?.allowed == true || flags[.quota]?.allowed == true
-        if flags[.edit]?.allowed == true {
-            Button("프로젝트 공고 편집", systemImage: "pencil") {
-                dismiss()
-                inspectingDraft = true
-                page = .posting
-            }.buttonStyle(UMCToolPrimaryButtonStyle())
-            Divider()
-        }
-        if canForm || canReview {
-            UMCToolGroupHeading("모집 준비")
-            if canForm { pageButton("지원 폼", .form, dismiss) }
+        let canEdit = flags[.edit]?.allowed == true
+        if canEdit || canForm || canReview {
+            UMCToolGroupHeading(AppLocalization.string("모집 준비"))
+            if canEdit {
+                Button(AppLocalization.string("프로젝트 공고 편집"), systemImage: "pencil") {
+                    dismiss()
+                    inspectingDraft = true
+                    page = .posting
+                }
+            }
+            if canForm { pageButton("지원 폼", "doc.text", .form, dismiss) }
             if canReview {
                 pageButton(status == "PENDING_REVIEW" ? "공개 검토 · 파트 정원" : "파트 정원",
-                           .posting, dismiss)
+                           "list.bullet", .posting, dismiss)
             }
             Divider()
         }
         if [.applicants, .team, .statistics].contains(where: { flags[$0]?.allowed == true }) {
-            UMCToolGroupHeading("선발과 팀")
-            if flags[.applicants]?.allowed == true { pageButton("지원자 심사", .review, dismiss) }
-            if flags[.team]?.allowed == true { pageButton("팀 구성 · 팀원 관리", .team, dismiss) }
-            if flags[.statistics]?.allowed == true { pageButton("지원 통계", .statistics, dismiss) }
+            UMCToolGroupHeading(AppLocalization.string("선발과 팀"))
+            if flags[.applicants]?.allowed == true {
+                pageButton("지원자 심사", "checklist", .review, dismiss)
+            }
+            if flags[.team]?.allowed == true {
+                pageButton("팀 구성 · 팀원 관리", "person.2", .team, dismiss)
+            }
+            if flags[.statistics]?.allowed == true {
+                pageButton("지원 통계", "chart.bar", .statistics, dismiss)
+            }
             Divider()
         }
     }
 
-    private func pageButton(_ title: String, _ target: ProjectPage,
+    private func pageButton(_ title: String, _ symbol: String, _ target: ProjectPage,
                             _ dismiss: @escaping () -> Void) -> some View {
-        Button(title) {
+        Button(AppLocalization.string(.init(title)), systemImage: symbol) {
             dismiss()
             inspectingDraft = false
             page = target

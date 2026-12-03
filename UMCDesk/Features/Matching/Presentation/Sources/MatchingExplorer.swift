@@ -122,27 +122,39 @@ struct MatchingExplorer: View {
 struct MatchingFilterPickers: View {
     @Bindable var state: MatchingExplorerState
     let schools: [MatchingFilterOption]
+    var inToolsPanel = false
 
     var body: some View {
-        Picker("학교", selection: $state.filters.schoolId) {
+        picker("학교", accessibilityLabel: "학교 필터", selection: $state.filters.schoolId) {
             Text("학교 전체").tag(String?.none)
             ForEach(schools) { Text($0.name).tag(Optional($0.id)) }
         }
-        .accessibilityLabel("학교 필터")
-        Picker("파트", selection: $state.filters.part) {
+        picker("파트", accessibilityLabel: "파트 필터", selection: $state.filters.part) {
             Text("파트 전체").tag(String?.none)
             ForEach(["DESIGN", "MOBILE_PRODUCT_ENGINEER", "WEB_PRODUCT_ENGINEER",
                      "WEB", "IOS", "ANDROID", "NODEJS", "SPRINGBOOT"], id: \.self) {
                 Text(MatchingLabel.part($0)).tag(Optional($0))
             }
         }
-        .accessibilityLabel("파트 필터")
-        Picker("모집 상태", selection: $state.filters.quotaStatus) {
+        picker("모집 상태", accessibilityLabel: "모집 상태 필터",
+               selection: $state.filters.quotaStatus) {
             Text("모집 상태 전체").tag(String?.none)
             Text("모집 중").tag(Optional("RECRUITING"))
             Text("모집 완료").tag(Optional("COMPLETED"))
         }
-        .accessibilityLabel("모집 상태 필터")
+    }
+
+    @ViewBuilder
+    private func picker(
+        _ title: String.LocalizationValue, accessibilityLabel: LocalizedStringKey,
+        selection: Binding<String?>, @ViewBuilder options: () -> some View
+    ) -> some View {
+        if inToolsPanel {
+            UMCToolPicker(AppLocalization.string(title), selection: selection, options: options)
+        } else {
+            Picker(AppLocalization.string(title), selection: selection, content: options)
+                .accessibilityLabel(accessibilityLabel)
+        }
     }
 }
 

@@ -115,39 +115,42 @@ struct ThreadSearchFieldTests {
         var category = ThreadListFilter.all
         var participation = ThreadParticipationFilter.all
 
-        func openFilters() throws -> NSMenu {
+        func openFilter(_ title: String) throws -> NSMenu {
             let tools = ThreadBrowserTools(
                 filter: .init(get: { category }, set: { category = $0 }),
                 participation: .init(get: { participation }, set: { participation = $0 }),
                 create: {}, showAll: {}
             )
             let menu = NSHostingMenu(rootView: tools.toggleStyle(UMCCheckboxStyle()))
-            return try #require(menu.item(withTitle: "분류 · 참여 상태 필터")?.submenu)
+            let item = menu.items.first { $0.title == title && $0.submenu != nil }
+            return try #require(item?.submenu)
         }
 
-        func verifyRows(in menu: NSMenu) throws {
-            let titles = ThreadListFilter.allCases.map(\.title)
-                + ThreadParticipationFilter.allCases.map(\.rawValue)
+        func verifyRows(in menu: NSMenu, titles: [String], selected: String) throws {
             for title in titles {
                 let item = try #require(menu.item(withTitle: title))
-                let selected = title == category.title || title == participation.rawValue
-                #expect(item.state == (selected ? .on : .off))
+                #expect(item.state == (title == selected ? .on : .off))
                 #expect(item.image == nil)
                 #expect(item.view == nil)
             }
         }
 
-        let initial = try openFilters()
-        try verifyRows(in: initial)
+        let categoryTitles = ThreadListFilter.allCases.map(\.title)
+        let participationTitles = ThreadParticipationFilter.allCases.map(\.rawValue)
+        let initial = try openFilter("분류")
+        try verifyRows(in: initial, titles: categoryTitles, selected: category.title)
         let project = try #require(initial.item(withTitle: "프로젝트"))
         initial.performActionForItem(at: initial.index(of: project))
         #expect(category == .project && participation == .all)
-        let afterCategory = try openFilters()
-        try verifyRows(in: afterCategory)
-        let unjoined = try #require(afterCategory.item(withTitle: "미참여"))
-        afterCategory.performActionForItem(at: afterCategory.index(of: unjoined))
+        try verifyRows(in: openFilter("분류"), titles: categoryTitles, selected: category.title)
+        let participationMenu = try openFilter("참여 상태")
+        try verifyRows(in: participationMenu, titles: participationTitles,
+                       selected: participation.rawValue)
+        let unjoined = try #require(participationMenu.item(withTitle: "미참여"))
+        participationMenu.performActionForItem(at: participationMenu.index(of: unjoined))
         #expect(category == .project && participation == .unjoined)
-        try verifyRows(in: openFilters())
+        try verifyRows(in: openFilter("참여 상태"), titles: participationTitles,
+                       selected: participation.rawValue)
     }
 
     @Test func emptyThreadToolsKeepBothFiltersAndAllThreads() throws {

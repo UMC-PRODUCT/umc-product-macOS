@@ -172,25 +172,30 @@ private struct HomeWorkspace: View {
             }
         }
         .umcTabTools(AppLocalization.string("홈 도구")) { dismiss in
-            if let onOpen {
-                if schedule != nil {
+            let hasSchedule = schedule != nil
+            let hasNotice = if case .loaded(.some) = model.notice { true } else { false }
+            let hasProject = if case .loaded(.some) = model.project { true } else { false }
+            if let onOpen, hasSchedule || hasNotice || hasProject {
+                UMCToolGroupHeading(AppLocalization.string("바로 가기"))
+                if hasSchedule {
                     Button(AppLocalization.string("일정 보기"), systemImage: "calendar") {
                         dismiss()
                         onOpen(.activity)
                     }
                 }
-                if case .loaded(.some) = model.notice {
+                if hasNotice {
                     Button(AppLocalization.string("공지 보기"), systemImage: "megaphone") {
                         dismiss()
                         onOpen(.notice)
                     }
                 }
-                if case .loaded(.some) = model.project {
+                if hasProject {
                     Button(AppLocalization.string("프로젝트 보기"), systemImage: "folder") {
                         dismiss()
                         onOpen(.project)
                     }
                 }
+                Divider()
             }
             Button(AppLocalization.string("새로고침"), systemImage: "arrow.clockwise") {
                 dismiss()

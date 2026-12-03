@@ -17,27 +17,33 @@ struct StudyToolsView: View {
     let open: (Tool) -> Void
 
     var body: some View {
-        if permissions?.create == true {
-            if panel {
-                Button(AppLocalization.string("그룹 만들기"), systemImage: "plus") { open(.create) }
-                    .buttonStyle(UMCToolPrimaryButtonStyle())
-            } else {
-                Button(AppLocalization.string("그룹 만들기"), systemImage: "plus") { open(.create) }
-            }
+        let canCreate = permissions?.create == true
+        let canEdit = group != nil && permissions?.edit == true
+        let canSchedule = group != nil && permissions?.mentor == true
+        if canCreate {
+            Button(AppLocalization.string("그룹 만들기"), systemImage: "plus") { open(.create) }
         }
-        if panel, let group { Text(group.title).umcTypography(.headlineBold) }
-        if permissions?.edit == true, group != nil {
-            if panel { Divider(); UMCToolGroupHeading(AppLocalization.string("그룹 관리")) }
-            Button(AppLocalization.string("그룹 편집")) { open(.rename) }
-            Button(AppLocalization.string("멤버·멘토 배정")) { open(.assign) }
+        if panel, let group, canEdit || canSchedule {
+            if canCreate { Divider() }
+            UMCToolGroupHeading(group.title)
         }
-        if permissions?.mentor == true, group != nil {
-            if panel {
-                Divider()
-                UMCToolGroupHeading(AppLocalization.string("스터디 일정"))
-                Text(AppLocalization.string("일정 등록은 담당 멘토에게만 허용됩니다.")).font(.caption).foregroundStyle(.secondary)
-            }
-            Button(AppLocalization.string("스터디 일정 등록")) { open(.schedule) }
+        if canEdit {
+            toolButton(AppLocalization.string("그룹 편집"), symbol: "pencil", tool: .rename)
+            toolButton(AppLocalization.string("멤버·멘토 배정"), symbol: "person.badge.plus",
+                       tool: .assign)
+        }
+        if canSchedule {
+            toolButton(AppLocalization.string("스터디 일정 등록"), symbol: "calendar.badge.plus",
+                       tool: .schedule)
+        }
+        if panel, canCreate || canEdit || canSchedule { Divider() }
+    }
+
+    private func toolButton(_ title: String, symbol: String, tool: Tool) -> some View {
+        Button {
+            open(tool)
+        } label: {
+            if panel { Label(title, systemImage: symbol) } else { Text(title) }
         }
     }
 
