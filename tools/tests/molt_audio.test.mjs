@@ -294,3 +294,259 @@ test('rapid repeat stays audible and concurrent foreground voices stay bounded',
         assert.ok(voices.filter(voice => voice.time <= time && time < voice.end).length <= 6);
     }
 });
+
+// MARK: - Brood telegraphs, boss molt, bed levels and voice priority
+
+// The shared setup() mock drops gain values, so these tests record them locally.
+function recordingMixer() {
+    const starts = [];
+    const clock = { time: 0 };
+    class AudioContext {
+        constructor() {
+            this.state = 'running';
+        }
+        get currentTime() { return clock.time; }
+        async decodeAudioData(bytes) {
+            return { name: requiredCues[new Uint8Array(bytes)[0]], duration: 10 };
+        }
+        resume() { return Promise.resolve(); }
+        createGain() {
+            const targets = [];
+            return {
+                gain: {
+                    value: 0, targets,
+                    cancelScheduledValues() {},
+                    setTargetAtTime(target) { targets.push(target); },
+                },
+                connect() {}, disconnect() {},
+            };
+        }
+        createStereoPanner() {
+            return { pan: {}, connect() {}, disconnect() {} };
+        }
+        createBufferSource() {
+            let record;
+            let level;
+            return {
+                playbackRate: {},
+                connect(node) { level ??= node; },
+                disconnect() {},
+                start(when, offset) {
+                    record = {
+                        name: this.buffer.name, offset, level, end: Infinity,
+                        volume: level.gain.value,
+                    };
+                    starts.push(record);
+                },
+                stop(when) { record.end = when ?? clock.time; },
+            };
+        }
+    }
+    const bank = Object.fromEntries(requiredCues.map((name, index) =>
+        [name, Buffer.from([index]).toString('base64')]));
+    const world = { AudioContext, atob, MoltAudioSamples: bank, performance: {
+        now: () => clock.time * 1000 } };
+    runInNewContext(mixer, world);
+    const sound = world.MoltAudio;
+    assert.equal(sound.unlock(), true);
+    sound.setScene('combat');
+    const state = (patch = {}) => ({
+        lead: '검사', aid: null, player: { x: 0, y: 0 }, effects: [], boss: null,
+        cooldowns: { aid: 0 }, enemies: [], ...patch,
+    });
+    // A cue whose sample is not decoded yet waits for it, so warm it before counting.
+    const warm = async (...names) => {
+        for (const name of names) sound.play(name);
+        await decodeTurn();
+        clock.time += 1;
+    };
+    return { sound, starts, clock, state, warm };
+}
+
+test('brood windups reuse the wing sample below defense priority', async () => {
+    const { sound, starts, clock, state, warm } = recordingMixer();
+    await decodeTurn();
+    await warm('wing');
+    const wings = () => starts.filter(record => record.name === 'wing').slice(1);
+    const spit = { kind: 'spit', remaining: .5, duration: .5 };
+    const spitter = { x: 40, y: 0, hp: 10, attack: spit };
+    sound.observe(state({ enemies: [spitter] }));
+    assert.deepEqual(wings().map(record => record.volume), [.42]);
+    sound.observe(state({ enemies: [spitter] }));
+    assert.equal(wings().length, 1, 'the same windup sounds once');
+    const second = { x: 60, y: 0, hp: 10, attack: { kind: 'spit', remaining: .5, duration: .5 } };
+    clock.time += .1;
+    sound.observe(state({ enemies: [spitter, second] }));
+    assert.equal(wings().length, 1, 'a second windup inside 0.25 s stays silent');
+    clock.time += .3;
+    const burst = { kind: 'burst', remaining: .6, duration: .6 };
+    const burster = { x: 80, y: 0, hp: 10, attack: burst };
+    sound.observe(state({ enemies: [burster] }));
+    assert.deepEqual(wings().map(record => record.volume), [.42, .6]);
+});
+
+test('the molt replays the boss arrival cue', async () => {
+    const { sound, starts, state, warm } = recordingMixer();
+    await decodeTurn();
+    await warm('bossArrival');
+    const before = starts.filter(record => record.name === 'bossArrival').length;
+    const effect = { kind: 'molt', x: 0, y: 0 };
+    sound.observe(state({ effects: [effect] }));
+    sound.observe(state({ effects: [effect] }));
+    assert.equal(starts.filter(record => record.name === 'bossArrival').length, before + 1);
+});
+
+test('the forest bed follows travel, combat, boss and climax', async () => {
+    const { sound, starts, state } = recordingMixer();
+    await decodeTurn();
+    const bed = starts.find(record => record.name === 'forest');
+    assert.ok(bed, 'the forest bed started');
+    const mite = { x: 40, y: 0, hp: 10, attack: null };
+    const boss = (phase, molt = 0) => ({ x: 90, y: 0, hp: 500, phase, molt, attack: null });
+    const stages = [
+        state(), state({ enemies: [mite] }), state({ boss: boss(1), enemies: [mite] }),
+        state({ boss: boss(3), enemies: [mite] }),
+    ];
+    for (const stage of stages) {
+        sound.observe(stage);
+        sound.observe(stage);
+    }
+    assert.deepEqual(bed.level.gain.targets.slice(1), [.46, .56, .62, .66]);
+    assert.equal(starts.filter(record => record.name === 'forest').length, 1);
+});
+
+test('brood cues never evict defense or boss voices at six voices', async () => {
+    const { sound, starts, clock, state, warm } = recordingMixer();
+    await decodeTurn();
+    sound.observe(state());
+    await decodeTurn();
+    await warm('hurt', 'block', 'cleave', 'wing');
+    sound.setScene('quiet');
+    sound.setScene('combat');
+    const first = starts.length;
+    const cast = slot => ({ kind: 'cast', slot, job: '검사', x: 0, y: 0 });
+    sound.play('hurt');
+    clock.time += .2;
+    sound.play('block');
+    sound.play('cleave');
+    sound.observe(state({ effects: [cast('special'), cast('w'), cast('e')] }));
+    await decodeTurn();
+    const foreground = () => starts.slice(first).filter(record => record.name !== 'forest');
+    const playing = () => foreground().filter(record => record.end === Infinity);
+    assert.equal(playing().length, 6, 'six voices are playing');
+    clock.time += .3;
+    const spitter = { x: 40, y: 0, hp: 10, attack: { kind: 'spit', remaining: .5, duration: .5 } };
+    sound.observe(state({ enemies: [spitter] }));
+    await decodeTurn();
+    assert.equal(foreground().length, 6, 'the telegraph never started');
+    assert.deepEqual(playing().map(record => record.name).sort(), [
+        'block', 'cleave', 'hurt', 'job:검사:e', 'job:검사:q', 'job:검사:w',
+    ]);
+});
+
+test('volley shots sound without new cues', async () => {
+    const { sound, starts, clock, state, warm } = recordingMixer();
+    await decodeTurn();
+    await warm('wing', 'cleave', 'bossArrival');
+    const boss = attack => ({ x: 90, y: 0, hp: 500, phase: 2, molt: 0, attack });
+    const volley = sequence => ({ kind: 'volley', sequence });
+    const body = boss(null);
+    sound.observe(state({ boss: body }));
+    const first = starts.length;
+    for (const attack of [volley(1), volley(2), null]) {
+        clock.time += .3;
+        body.attack = attack;
+        sound.observe(state({ boss: body }));
+    }
+    const names = starts.slice(first).map(record => record.name);
+    assert.deepEqual(names, ['wing', 'cleave', 'cleave']);
+});
+
+// MARK: - Round two telegraph whitelist
+
+const broodVolumes = { spit: .42, burst: .6, gore: .36, charge: .5, leap: .46, whip: .4 };
+
+test('every whitelisted windup plays once at brood volume', async () => {
+    const { sound, starts, clock, state, warm } = recordingMixer();
+    await decodeTurn();
+    await warm('wing');
+    const wings = () => starts.filter(record => record.name === 'wing').slice(1);
+    const heard = [];
+    for (const kind of ['gore', 'charge', 'leap', 'whip']) {
+        clock.time += .3;
+        const brood = { kind: 'mantis', x: 40, y: 0, hp: 10, attack: { kind, sequence: 1 } };
+        const before = wings().length;
+        sound.observe(state({ enemies: [brood] }));
+        sound.observe(state({ enemies: [brood] }));
+        assert.equal(wings().length, before + 1, `${kind} sounds once per windup`);
+        heard.push(wings().at(-1).volume);
+    }
+    assert.deepEqual(heard, ['gore', 'charge', 'leap', 'whip'].map(kind => broodVolumes[kind]));
+});
+
+test('a boss charge keeps the brood voice out of its own cues', async () => {
+    const { sound, starts, clock, state, warm } = recordingMixer();
+    await decodeTurn();
+    await warm('wing', 'cleave', 'bossArrival');
+    const boss = attack => ({ kind: 'boss', x: 90, y: 0, hp: 500, phase: 2, molt: 0, attack });
+    const body = boss({ kind: 'volley', sequence: 1 });
+    sound.observe(state({ boss: body, enemies: [body] }));
+    const wings = starts.filter(record => record.name === 'wing').length;
+    for (const sequence of [1, 2]) {
+        clock.time += .3;
+        body.attack = { kind: 'charge', sequence };
+        sound.observe(state({ boss: body, enemies: [body] }));
+    }
+    assert.equal(starts.filter(record => record.name === 'wing').length, wings,
+        'the charge adds no brood windup');
+    assert.ok(starts.filter(record => record.name === 'cleave').length > 0,
+        'the boss keeps its own cleave cue');
+});
+
+test('eight windups and a level up stay inside six voices', async () => {
+    const { sound, starts, clock, state, warm } = recordingMixer();
+    await decodeTurn();
+    await warm('wing', 'hurt', 'block', 'cleave');
+    sound.setScene('quiet');
+    sound.setScene('combat');
+    const first = starts.length;
+    const kinds = ['spit', 'burst', 'gore', 'charge', 'leap', 'whip', 'spit', 'gore'];
+    const swarm = kinds.map((kind, index) => ({
+        kind: 'mantis', x: index * 20, y: 0, hp: 10, attack: { kind, sequence: 1 },
+    }));
+    const cast = slot => ({ kind: 'cast', slot, job: '검사', x: 0, y: 0 });
+    sound.play('hurt');
+    sound.play('cleave');
+    sound.observe(state({
+        effects: [cast('special'), cast('w'), cast('e'), { kind: 'levelup', x: 0, y: 0 }],
+        enemies: swarm,
+    }));
+    await decodeTurn();
+    const foreground = starts.slice(first).filter(record => record.name !== 'forest');
+    const playing = foreground.filter(record => record.end === Infinity);
+    assert.ok(playing.length <= 6, `${playing.length} voices are playing`);
+    assert.equal(foreground.filter(record => record.name === 'wing').length, 1,
+        'the brood cooldown keeps the swarm to one windup');
+});
+
+test('a second beat adds no windup while an unmarked object still plays', async () => {
+    const { sound, starts, clock, state, warm } = recordingMixer();
+    await decodeTurn();
+    await warm('wing');
+    const wings = () => starts.filter(record => record.name === 'wing').slice(1);
+    for (const kind of ['leap', 'charge']) {
+        clock.time += .3;
+        const brood = { kind: 'mantis', x: 40, y: 0, hp: 10, attack: { kind, sequence: 1 } };
+        sound.observe(state({ enemies: [brood] }));
+        const windups = wings().length;
+        clock.time += .3;
+        brood.attack = { ...brood.attack, sequence: 2 };
+        sound.observe(state({ enemies: [brood] }));
+        assert.equal(wings().length, windups, `the ${kind} follow-through stays silent`);
+    }
+    clock.time += .3;
+    const unmarked = { kind: 'beetle', x: 40, y: 0, hp: 10, attack: { kind: 'gore' } };
+    const before = wings().length;
+    sound.observe(state({ enemies: [unmarked] }));
+    assert.equal(wings().length, before + 1, 'an object without a beat still sounds');
+});

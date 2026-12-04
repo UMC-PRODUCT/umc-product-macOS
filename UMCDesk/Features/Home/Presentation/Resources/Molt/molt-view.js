@@ -35,6 +35,7 @@ const jobs = {
     ],
     "원소술사": [
         "얼음 결정 · 냉기와 번개",
+        // 지원(aid) 기술 이름. 주 직업 Q 이름은 엔진 kits에서 온다.
         "얼음창"
     ],
     "비전술사": [
@@ -404,6 +405,9 @@ let hunterChannel;
 let hunterCast;
 let previousCooldowns = {};
 let terminalAt;
+let shake = { serial: 0, trauma: 0, angle: 0, at: 0 };
+let shakeX = 0;
+let shakeY = 0;
 const sound = globalThis.MoltAudio;
 let muted = false;
 
@@ -457,6 +461,11 @@ function setProgress(id, value, maximum) {
     if (bar.value !== value) bar.value = value;
 }
 
+function expeditionSeed() {
+    if (typeof crypto === "undefined" || !crypto.getRandomValues) return null;
+    return crypto.getRandomValues(new Uint32Array(1))[0];
+}
+
 function start() {
     const error = byId("error");
     if (!globalThis.MoltGame?.skills?.[lead.value] || !ctx || !hunterSheet.naturalWidth) {
@@ -467,7 +476,9 @@ function start() {
     error.hidden = true;
     const recovering = game?.phase === "lost";
     sound?.reset();
-    game = new MoltGame(lead.value, aid.value || null, difficulty.value);
+    game = new MoltGame(lead.value, aid.value || null, difficulty.value, expeditionSeed());
+    shake = { serial: 0, trauma: 0, angle: 0, at: 0 };
+    shakeX = shakeY = 0;
     setText("runMode", game.difficultyName);
     globalThis.MoltFX?.warm(game.lead, game.aid);
     if (recovering) game.effect("revive", game.player, 0, .65);
@@ -587,6 +598,16 @@ function toggleAugments() {
             benefit.className = "card-benefit";
             benefit.textContent = game.cardDescriptions[index];
             button.append(key, title, benefit);
+            const link = game.resonanceFor(name);
+            if (link.active || game.augments.has(link.partner)) {
+                const resonance = document.createElement("span");
+                resonance.className = "card-benefit";
+                resonance.textContent = link.active
+                    ? "공명 발동 · " + link.name + " — " + link.effect
+                    : "공명 · " + link.name + " — " + link.partner + "와 함께 3단계 이상: " +
+                        link.effect;
+                button.append(resonance);
+            }
             button.addEventListener("click", (event) => {
                 choose(index, offer, event.detail > 0);
             });
@@ -599,11 +620,15 @@ function toggleAugments() {
 
 function choose(index, offer, pointer = false) {
     if (modal || augmentPanel.hidden || game?.phase !== "playing" ||
-        game.cards !== offer || !game.choose(index)) return;
+        game.cards !== offer) return;
+    const previousResonances = game.resonances;
+    if (!game.choose(index)) return;
+    const resonance = game.resonances.find(name => !previousResonances.includes(name));
     const returnToArena = pointer ||
         (!game.pendingAugments && augmentDock.contains(document.activeElement));
     closeAugments(!returnToArena);
     syncAugments();
+    if (resonance) setText("augmentStatus", "공명 발동 · " + resonance);
     if (returnToArena) arena.focus({ preventScroll: true });
     sound?.play("confirm");
 }
@@ -611,6 +636,7 @@ function choose(index, offer, pointer = false) {
 function showOverlay(type) {
     if (!game || modal) return;
     modal = type;
+    shakeX = shakeY = 0;
     closeAugments(false);
     syncSound();
     if (type !== "pause") sound?.play(type);
@@ -627,6 +653,11 @@ function showOverlay(type) {
         item.append(name + " ", rankLabel);
         augmentRanks.append(item);
     }
+    for (const name of game.resonances) {
+        const item = document.createElement("li");
+        item.textContent = "공명 · " + name;
+        augmentRanks.append(item);
+    }
     const rewards = game.regionRewards;
     const rewardList = byId("rewardList");
     rewardList.replaceChildren();
@@ -640,6 +671,14 @@ function showOverlay(type) {
     setText("overlayTime", elapsedTime(game.time));
     setText("overlayKills", game.kills);
     setText("overlayDifficulty", game.difficultyName);
+    byId("overlaySeedRow").hidden = game.seed === null;
+    if (game.seed !== null) {
+        setText("overlaySeed", game.seed.toString(16).toUpperCase().padStart(8, "0"));
+    }
+    const streakRow = byId("overlayStreakRow");
+    const best = game.streak?.best ?? 0;
+    streakRow.hidden = !(best >= 3);
+    if (best >= 3) setText("overlayStreak", "\u00d7" + best);
     if (type === "pause") {
         setText("overlayTitle", "원정 일시정지");
         setText("overlayText", game.zoneName + " · " + game.objective);
@@ -919,6 +958,7 @@ function drawMantis(enemy, time, collapse = 0) {
     const attack = enemy.attack;
     const windup = attack ? 1 - attack.remaining / attack.duration : 0;
     const charging = attack?.kind === "charge";
+    const volley = attack?.kind === "volley";
     const lunging = charging && attack.sequence === 2;
     const striking = lunging || enemy.recovery > .92 || attack?.sequence > 1 && windup < .27;
     const echo = attack?.kind === "echo";
@@ -926,7 +966,14 @@ function drawMantis(enemy, time, collapse = 0) {
     const step = stride(enemy, time);
     const direction = Math.cos(attack?.angle ?? enemy.facing ??
         Math.atan2(game.player.y - enemy.y, game.player.x - enemy.x)) < 0 ? -1 : 1;
-    const bob = attack ? -Math.round(windup * (charging ? -5 : 4)) : -Math.abs(step);
+    const bob = volley ? -Math.round(windup * 3)
+        : attack ? -Math.round(windup * (charging ? -5 : 4)) : -Math.abs(step);
+    const foreleg = () => {
+        if (!volley) return;
+        const tone = attack.remaining <= .3 ? "#fff4d6" : tones.frost;
+        drawGlint(enemy.x + direction * 14, enemy.y - 10, tone,
+            reducedMotion.matches ? 3 : 2 + windup * 3);
+    };
     ellipse(ctx, "#10161ab8", enemy.x, enemy.y + 8 * scale, 23 * scale, 5 * scale);
     ctx.save();
     ctx.translate(Math.round(enemy.x), Math.round(enemy.y) + bob);
@@ -938,13 +985,15 @@ function drawMantis(enemy, time, collapse = 0) {
     }
 
     if (boss && mantisSheet.naturalWidth === 384 && mantisSheet.naturalHeight === 96) {
-        const pose = striking ? 2 : attack ? 1 : 0;
-        if (enemy.flash > .07) ctx.filter = "brightness(1.34)";
+        const pose = volley ? 1 : striking ? 2 : attack ? 1 : 0;
+        if (enemy.molt > 0) ctx.filter = "brightness(1.5) saturate(0.7)";
+        else if (enemy.flash > .07) ctx.filter = "brightness(1.34)";
         else if (echo) ctx.filter = "saturate(1.25) hue-rotate(28deg)";
         else if (enemy.exposed > 0) ctx.filter = "brightness(1.24) saturate(1.2)";
         ctx.scale(-1, 1);
         ctx.drawImage(mantisSheet, pose * 128, 0, 128, 96, -58, -67, 98, 74);
         ctx.restore();
+        foreleg();
         return;
     }
 
@@ -982,21 +1031,35 @@ function drawMantis(enemy, time, collapse = 0) {
         32, -18 + high, 34, -14 + high, 31, -7 + high, 28, -1 + high, 30, -10 + high, 28, -16 + high]);
     line(ctx, "#8da069", 2, [10, -19, 19, -9 + high, 21, -11 + high]);
     ctx.restore();
+    foreleg();
 }
 
 function drawCreeper(enemy, time, collapse = 0) {
-    const armored = enemy.kind === "beetle";
-    const scale = enemy.elite ? 1.48 : armored ? 1.24 : .9;
+    const kind = enemy.kind;
+    const armored = kind === "beetle" || kind === "warder";
+    const scale = enemy.elite ? 1.48 : kind === "spitter" ? 1 : kind === "burster" ? .78
+        : kind === "warder" ? 1.1 : kind === "hopper" ? .95 : kind === "lasher" ? 1.12
+        : armored ? 1.24 : .9;
     const step = stride(enemy, time);
     const attack = enemy.attack;
     const flinch = enemy.flash > 0 && !attack;
     const windup = attack ? 1 - attack.remaining / attack.duration : 0;
+    const still = reducedMotion.matches;
+    const fuse = Boolean(attack) && kind === "burster";
+    const swell = fuse ? (still ? 1.2 : 1 + windup * .35) : 1 + windup * .2;
+    const flare = fuse && (still || Math.floor(windup * attack.duration * 16) % 2 === 0);
     const direction = Math.cos(attack?.angle ?? enemy.facing ??
         Math.atan2(game.player.y - enemy.y, game.player.x - enemy.x)) < 0 ? -1 : 1;
-    ellipse(ctx, "#14221abe", enemy.x, enemy.y + 3, 11 * scale, 4 * scale);
+    const leaping = kind === "hopper" && attack?.kind === "leap" &&
+        (attack.sequence ?? 1) >= 2;
+    const arc = leaping ? Math.sin(Math.PI * windup) : 0;
+    const lift = leaping ? (still ? 8 : 14 * arc) : 0;
+    ellipse(ctx, "#14221abe", enemy.x, enemy.y + 3,
+        11 * scale * (still ? 1 : 1 - .3 * arc), 4 * scale);
     ctx.save();
-    ctx.translate(Math.round(enemy.x), Math.round(enemy.y));
-    ctx.scale(direction * scale * (1 + windup * .2), scale * (1 - windup * .22 - collapse * .4));
+    ctx.translate(Math.round(enemy.x), Math.round(enemy.y) - Math.round(lift));
+    ctx.scale(direction * scale * swell,
+        scale * (fuse ? swell : 1 - windup * .22 - collapse * .4));
     if (!reducedMotion.matches) {
         const lean = attack ? -.25 + .19 * Math.sin(attack.angle) : enemy.exposed > 0 ? .19 : 0;
         ctx.rotate(collapse + (flinch ? -.13 : lean));
@@ -1005,13 +1068,24 @@ function drawCreeper(enemy, time, collapse = 0) {
         ctx.save();
         ctx.scale(-1, 1);
         if (flinch || enemy.exposed > 0) ctx.filter = "brightness(1.45)";
+        else if (kind === "spitter") ctx.filter = "hue-rotate(96deg) saturate(1.3)";
+        else if (kind === "burster") ctx.filter = "hue-rotate(-38deg) saturate(1.6)" +
+            (flare ? (still ? " brightness(1.4)" : " brightness(1.6)") : "");
+        else if (kind === "warder") ctx.filter = "hue-rotate(168deg) saturate(1.2)";
+        else if (kind === "hopper") ctx.filter = "hue-rotate(228deg) saturate(1.3)";
+        else if (kind === "lasher") ctx.filter =
+            "sepia(.72) hue-rotate(292deg) saturate(2.4)";
         else if (enemy.elite) ctx.filter = "hue-rotate(32deg) saturate(1.4)";
         const pose = attack || enemy.exposed > 0 ? 1 : 0;
-        ctx.drawImage(broodSheet, pose * 64, armored ? 48 : 0, 64, 48,
+        ctx.drawImage(broodSheet, pose * 64,
+            armored || kind === "lasher" ? 48 : 0, 64, 48,
             -15, -19 - Math.abs(step), 31, 24);
         ctx.restore();
     } else {
-        const shell = flinch ? "#fff1b8" : enemy.elite ? "#b97b8a" : armored ? "#779ba2" : "#d98a5d";
+        const shell = flinch ? "#fff1b8" : enemy.elite ? "#b97b8a"
+            : kind === "spitter" ? "#8fc46a" : kind === "burster" ? "#e0624a"
+            : kind === "warder" ? "#7fb8c9" : kind === "hopper" ? "#7d83e6"
+            : kind === "lasher" ? "#c264c9" : armored ? "#779ba2" : "#d98a5d";
         const rim = attack ? "#ffd09f" : armored ? "#d7e4bd" : "#ffd0a1";
         for (const joint of [-8, -3, 3, 8]) {
             const foot = joint + (joint % 2 ? step : -step);
@@ -1029,8 +1103,14 @@ function drawCreeper(enemy, time, collapse = 0) {
             line(ctx, rim, 1, [8, -7, 12, -9, 14, -7, 13, -3]);
         }
     }
+    broodParts(enemy, time, step, flinch, flare);
     ctx.restore();
     if (collapse > 0) return;
+    if (attack && kind === "spitter") {
+        drawGlint(enemy.x + direction * 8, enemy.y - 10,
+            attack.remaining <= .3 ? "#fff4d6" : tones.green, still ? 3 : 2 + windup * 3);
+    }
+    if (enemy.warded > 0) drawGlint(enemy.x, enemy.y - 18, tones.frost, 2);
     if (enemy.elite) {
         shape(ctx, "#e0c68e", [enemy.x - 2, enemy.y - 20, enemy.x, enemy.y - 22,
             enemy.x + 2, enemy.y - 20, enemy.x, enemy.y - 18]);
@@ -1042,6 +1122,142 @@ function drawCreeper(enemy, time, collapse = 0) {
     if (enemy.hp < enemy.maxHP) {
         rectangle(ctx, "#152317", enemy.x - 9, enemy.y - 15, 18, 2);
         rectangle(ctx, "#f1ae7a", enemy.x - 9, enemy.y - 15, 18 * enemy.hp / enemy.maxHP, 2);
+    }
+}
+
+const broodTones = {
+    mite: ["#3a2418", "#d98a5d", "#ffd0a1"],
+    beetle: ["#19252b", "#779ba2", "#d7e4bd"],
+    spitter: ["#24331f", "#7fae5a", "#d9f2a0"],
+    burster: ["#3d1a16", "#d9553f", "#ffc39a"],
+    warder: ["#16303a", "#5fc4cf", "#d6fbff"],
+    pod: ["#2c2a1c", "#a9a56b", "#f1ecc0"],
+    hopper: ["#1f2247", "#7d83e6", "#d9dcff"],
+    lasher: ["#3d1640", "#c264c9", "#f7cfff"],
+};
+const hotEdge = "#fff4d6";
+
+// Drawn inside the body transform: head at +x, back near y -10, feet y 2.
+function broodParts(enemy, time, step, flinch, flare) {
+    const palette = broodTones[enemy.kind];
+    if (!palette) return;
+    const still = reducedMotion.matches;
+    const bright = flinch || enemy.exposed > 0;
+    const light = palette[2];
+    const dark = bright ? light : palette[0];
+    const base = bright ? light : palette[1];
+    const attack = enemy.attack;
+    const cue = attack?.kind;
+    const beat = attack?.sequence ?? 1;
+    const windup = attack ? 1 - attack.remaining / attack.duration : 0;
+    const wob = still ? 0 : step / 2;
+    switch (enemy.kind) {
+    case "mite": {
+        const bite = cue === "bite";
+        line(ctx, light, 1, bite ? [10, -8, 15, -8] : [10, -8, 13, -12 + wob]);
+        line(ctx, light, 1, bite ? [11, -7, 16, -6] : [11, -7, 15, -10 + wob]);
+        for (const tick of [-6, -1, 4]) rectangle(ctx, dark, tick, 1, 1, 2);
+        break;
+    }
+    case "beetle": {
+        const gore = cue === "gore";
+        const charge = cue === "charge";
+        shape(ctx, dark, gore ? [9, -6, 19, -7, 19, -5, 12, -2]
+            : charge ? [9, -6, 20, -6, 20, -4, 12, -2]
+            : [9, -8 + wob, 16, -13 + wob, 17, -11 + wob, 12, -5 + wob]);
+        const hot = (gore || charge) && attack.remaining <= .2;
+        line(ctx, hot ? hotEdge : light, 1, gore || charge ? [10, -7, 18, -6]
+            : [10, -8 + wob, 16, -12 + wob]);
+        const blink = charge && (still || Math.floor(time * 8) % 2 === 0);
+        for (const stripe of [-6, -1, 4]) {
+            line(ctx, blink ? light : dark, 1, [stripe, -9, stripe, -3]);
+        }
+        if (enemy.carapace && enemy.exposed > 0) {
+            shape(ctx, base, [4, -11, 7, -12, 6, -8, 3, -8]);
+        } else if (enemy.carapace) {
+            shape(ctx, light, [8, -9, 11, -7, 11, -1, 8, 1]);
+        }
+        break;
+    }
+    case "spitter": {
+        const spit = cue === "spit";
+        const sacY = -7 + (spit ? 0 : wob);
+        const wide = spit && !still ? 4 + 2 * windup : 5;
+        const tall = spit && !still ? 3 + 2 * windup : 4;
+        line(ctx, dark, 1, [-11, -5, -14, -9, -12, -12]);
+        ellipse(ctx, spit && attack.remaining <= .3 ? hotEdge : dark, -7, sacY, wide, tall);
+        ellipse(ctx, base, -7, sacY, wide - 1, tall - 1);
+        rectangle(ctx, light, -8, sacY - 2, 1, 1);
+        break;
+    }
+    case "burster": {
+        const burst = cue === "burst";
+        const radius = burst ? (still ? 3 : 2 + 2 * windup) : 2;
+        for (const sac of [-5, 0, 5]) {
+            ellipse(ctx, burst && flare ? hotEdge : base, sac, -10, radius, radius);
+            rectangle(ctx, light, sac, -11, 1, 1);
+        }
+        break;
+    }
+    case "warder": {
+        const guard = game.enemies.some(other => other.warded > 0);
+        const wide = guard && (still || Math.floor(time * 4) % 2 === 0) ? 2 : 1;
+        line(ctx, dark, 1, [7, -9, 9 + wob, -17]);
+        line(ctx, dark, 1, [4, -10, 4 + wob, -18]);
+        rectangle(ctx, light, 9, -18, wide, wide);
+        rectangle(ctx, light, 4, -19, wide, wide);
+        break;
+    }
+    case "hopper": {
+        const leap = cue === "leap";
+        line(ctx, dark, 2, leap && beat <= 1 ? [-6, -2, -13, -7, -11, 1]
+            : leap ? [-6, -2, -13, -1, -18, 2] : [-6, -2, -11, -12, -13, 1]);
+        const hot = leap && beat <= 1 && attack.remaining <= .2;
+        line(ctx, hot ? hotEdge : base, 1, leap ? [-6, -3, -12, -5] : [-6, -3, -11, -11]);
+        line(ctx, dark, 1, [-2, -2, -6, -11, -8, 1]);
+        rectangle(ctx, light, -12, -13 + wob, 2, 2);
+        break;
+    }
+    case "lasher": {
+        const whip = cue === "whip";
+        line(ctx, whip && attack.remaining <= .25 ? hotEdge : dark, 2,
+            whip ? [-9, -4, -14, -11, -8, -16, -1, -14]
+                : [-9, -4, -15, -8, -19, -5 + wob, -22, -9 + wob]);
+        if (!whip) rectangle(ctx, light, -23, -10 + wob, 2, 2);
+        else if (still || Math.floor(time * 6) % 2 === 0) rectangle(ctx, light, -1, -15, 2, 2);
+        rectangle(ctx, base, -10, -6, 2, 2);
+        break;
+    }
+    }
+}
+
+function drawPod(enemy, time, collapse = 0) {
+    const still = reducedMotion.matches;
+    const [dark, base, light] = broodTones.pod;
+    const hatching = enemy.hatching;
+    const swell = hatching > 0 && hatching <= 1
+        ? (still ? 1.08 : 1 + (1 - hatching) * .12) : 1;
+    const glow = swell > 1 && (still || Math.floor(time * 8) % 2 === 0);
+    const ratio = enemy.maxHP ? enemy.hp / enemy.maxHP : 1;
+    ellipse(ctx, "#14221abe", enemy.x, enemy.y + 4, 13, 4);
+    ctx.save();
+    ctx.translate(Math.round(enemy.x), Math.round(enemy.y));
+    ctx.scale(swell, swell * (1 - collapse * .4));
+    for (const root of [[-9, 3, -13, 6], [9, 3, 13, 6], [0, 4, 0, 7]]) {
+        line(ctx, dark, 2, root);
+    }
+    ellipse(ctx, dark, 0, -5, 10, 13);
+    ellipse(ctx, glow ? light : base, 0, -5, 8, 11);
+    ellipse(ctx, light, -3, -9, 3, 4);
+    line(ctx, "#6f7f3d", 1, [-5, -12, -2, -5, -5, 2]);
+    line(ctx, "#6f7f3d", 1, [4, -13, 2, -4, 5, 3]);
+    if (ratio < .66) line(ctx, dark, 1, [1, -13, -1, -9, 2, -6]);
+    if (ratio < .33) line(ctx, dark, 1, [-6, -4, -3, -1, -6, 2]);
+    ctx.restore();
+    if (collapse > 0) return;
+    if (enemy.hp < enemy.maxHP) {
+        rectangle(ctx, "#152317", enemy.x - 9, enemy.y - 21, 18, 2);
+        rectangle(ctx, "#f1ae7a", enemy.x - 9, enemy.y - 21, 18 * ratio, 2);
     }
 }
 
@@ -1360,6 +1576,66 @@ function drawEffect(effect, terminalAge = 0, depth = false) {
             rectangle(ctx, "#bbd0a9", offset - phase * 5, side, 5, 1);
         }
         break;
+    case "spit": {
+        const reach = 168 * phase;
+        for (let pellet = 0; pellet < 3; pellet += 1) {
+            const travel = reach * (1 - pellet * .12);
+            rectangle(ctx, color, Math.round(x + Math.cos(angle) * travel) - 1,
+                Math.round(y + Math.sin(angle) * travel) - 1, 3, 2);
+        }
+        break;
+    }
+    case "shard": {
+        const reach = 250 * phase;
+        for (let piece = 0; piece < 4; piece += 1) {
+            const travel = reach * (1 - piece * .1);
+            const drift = (piece - 1.5) * 3;
+            rectangle(ctx, color,
+                Math.round(x + Math.cos(angle) * travel - Math.sin(angle) * drift) - 2,
+                Math.round(y + Math.sin(angle) * travel + Math.cos(angle) * drift) - 1, 4, 2);
+        }
+        break;
+    }
+    case "burst": {
+        const reach = 40 * phase;
+        for (let spark = 0; spark < 8; spark += 1) {
+            const spread = spark * Math.PI / 4;
+            rectangle(ctx, color, Math.round(x + Math.cos(spread) * reach) - 1,
+                Math.round(y + Math.sin(spread) * reach) - 1, 3, 3);
+        }
+        if (phase < .5) drawGlint(x, y, tones.gold, 4);
+        break;
+    }
+    case "leap": {
+        const reach = 22 * (still ? .5 : phase);
+        for (let dust = 0; dust < 6; dust += 1) {
+            const spread = dust * Math.PI / 3;
+            rectangle(ctx, color, Math.round(x + Math.cos(spread) * reach) - 1,
+                Math.round(y + Math.sin(spread) * reach * .5) - 1, 3, 2);
+        }
+        if (phase < .4) drawGlint(x, y, tones.gold, 4);
+        break;
+    }
+    case "whip": {
+        const faded = ctx.globalAlpha;
+        for (let tail = 0; tail < 10; tail += 1) {
+            const spread = angle + (still ? .5 : phase) * Math.PI * 2 - tail * .16;
+            ctx.globalAlpha = tail >= 6 ? faded * .5 : faded;
+            rectangle(ctx, color, Math.round(x + Math.cos(spread) * 58) - 1,
+                Math.round(y + Math.sin(spread) * 58) - 1, 3, 2);
+        }
+        break;
+    }
+    case "molt": {
+        const reach = 42 * phase;
+        for (let flake = 0; flake < 10; flake += 1) {
+            const spread = flake * Math.PI / 5;
+            rectangle(ctx, color, Math.round(x + Math.cos(spread) * reach) - 1,
+                Math.round(y + Math.sin(spread) * reach * .6 + 6 * phase) - 1, 2, 3);
+        }
+        drawGlint(x, y - 20, tones.frost, 5);
+        break;
+    }
     case "launch":
     case "shot":
         drawShot(effect, release, life, kind === "launch" ? still ? 20 : ultimate ? 43 : 27 : size);
@@ -1469,11 +1745,131 @@ function drawEffect(effect, terminalAge = 0, depth = false) {
 
 const forestMotes = ["#c4d086", "#b0c6bd", "#cead82", "#d8b4d4"];
 const trailTones = ["#ad8a57", "#a2896d", "#b18a55", "#aa8173"];
-const bossPhases = ["", "앞발 연격", "도약 돌진", "광폭"];
+const bossPhases = ["", "앞발과 파편", "도약 돌진", "광폭"];
 let forestMap;
 let mapWorld;
 let entranceArt;
 let depthArt;
+
+// [life, color, font, rise] per damage-number kind.
+const numberStyles = {
+    damage: [.6, "#fff4d6", "600 8px sans-serif", 14],
+    crit: [.8, "#ffd35a", "700 11px sans-serif", 18],
+    hurt: [.7, "#ff8f7a", "600 9px sans-serif", 14],
+    heal: [.8, "#b8f0a0", "600 8px sans-serif", 14],
+};
+const telegraphRanks = { burst: 0, leap: 1, charge: 2, whip: 3, spit: 4, gore: 5, slash: 6 };
+const statusMarks = [["stun", "stun"], ["exposed", "exposed"], ["mark", "mark"],
+    ["poison", "poison"], ["slow", "slow"]];
+let streakCount = 0;
+let streakPopAt = -1;
+let streakBurstAt = -1;
+
+function drawNumbers() {
+    const entries = game.numbers;
+    if (!Array.isArray(entries) || entries.length === 0) return;
+    const still = reducedMotion.matches;
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "#1b2021";
+    for (const entry of entries.slice(-(still ? 6 : 12))) {
+        const [span, color, font, climb] = numberStyles[entry.kind] || numberStyles.damage;
+        const age = entry.age || 0;
+        const ratio = Math.max(0, Math.min(1, age / (entry.life || span)));
+        const x = Math.round(entry.x);
+        const y = Math.round(entry.y - (1 - (1 - ratio) ** 2) * climb);
+        ctx.globalAlpha = ratio > .7 ? Math.max(0, (1 - ratio) / .3) : 1;
+        if (entry.kind === "crit") drawCombatFx(entry, ratio, 22, x, y, "crit");
+        const pop = entry.kind === "crit" ? 1.3 - Math.min(1, age / .1) * .3 : 1;
+        const label = String(Math.max(1, Math.round(entry.amount || 0)));
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(pop, pop);
+        ctx.font = font;
+        ctx.strokeText(label, 0, 0);
+        ctx.fillStyle = color;
+        ctx.fillText(label, 0, 0);
+        ctx.restore();
+    }
+    ctx.restore();
+}
+
+// One symbol per enemy: the telegraph outranks every status, order over distance.
+function drawOverhead(camera, time) {
+    const still = reducedMotion.matches;
+    const loop = still ? .36 : time * 1.4 % 1;
+    const { player } = game;
+    const cues = [];
+    const marks = [];
+    for (const enemy of game.enemies) {
+        if (enemy.hp <= 0 || !inView(camera, enemy, 65)) continue;
+        const attack = enemy.attack;
+        const rank = attack ? telegraphRanks[attack.kind] : undefined;
+        const far = (enemy.x - player.x) ** 2 + (enemy.y - player.y) ** 2;
+        if (rank !== undefined && enemy.kind !== "boss" && (attack.sequence ?? 1) <= 1) {
+            cues.push({ enemy, rank, far, windup: 1 - attack.remaining / attack.duration });
+            continue;
+        }
+        const status = statusMarks.find(([timer]) => enemy[timer] > 0);
+        if (status) marks.push({ enemy, key: status[1], far });
+    }
+    cues.sort((a, b) => a.rank - b.rank || a.far - b.far);
+    marks.sort((a, b) => a.far - b.far);
+    for (const mark of marks.slice(0, still ? 4 : 6)) {
+        const { enemy } = mark;
+        drawCombatFx(enemy, loop, 16, enemy.x, enemy.y - (enemy.radius || 8) - 18, mark.key);
+    }
+    for (const cue of cues.slice(0, 3)) {
+        const { enemy } = cue;
+        drawCombatFx(enemy, still ? .36 : cue.windup, 18,
+            enemy.x, enemy.y - (enemy.radius || 8) - 18, "telegraph");
+    }
+}
+
+function drawLevelUp() {
+    const still = reducedMotion.matches;
+    const rise = game.effects.find(effect => effect.kind === "levelup" && effect.remaining > 0);
+    if (!rise) return;
+    const life = Math.max(0, Math.min(1, rise.remaining / rise.duration));
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, life / .3);
+    drawCombatFx(rise, still ? .3 : 1 - life, still ? 30 : 44, rise.x, rise.y, "levelup");
+    ctx.restore();
+}
+
+function drawStreak(time) {
+    const streak = game.streak;
+    const count = streak?.count || 0;
+    const still = reducedMotion.matches;
+    if (count !== streakCount) {
+        if (count > streakCount) {
+            if (!still) streakPopAt = time;
+            if (count >= 5 && count % 5 === 0) streakBurstAt = time;
+        }
+        streakCount = count;
+    }
+    const { player } = game;
+    const burst = time - streakBurstAt;
+    if (streakBurstAt >= 0 && burst >= 0 && burst < .5) {
+        drawCombatFx(streak, burst / .5, 36, player.x, player.y - 30, "streak");
+    }
+    if (count < 3) return;
+    const pop = time - streakPopAt;
+    const grow = streakPopAt >= 0 && pop >= 0 && pop < .12 ? 1.25 - pop / .12 * .25 : 1;
+    ctx.save();
+    ctx.translate(Math.round(player.x), Math.round(player.y) - 30);
+    ctx.scale(grow, grow);
+    ctx.font = "600 9px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = count >= 10 ? "#ff8a4a" : count >= 6 ? "#ffc45a" : "#f3e2a0";
+    ctx.fillText("\u00d7" + count, 0, 0);
+    ctx.restore();
+    const left = Math.max(0, 14 * (1 - (streak.idle || 0) / 2.5));
+    rectangle(ctx, "#f3e2a0", Math.round(player.x) - 7, Math.round(player.y) - 24, left, 1);
+}
 
 function followCamera(world, player) {
     const width = viewportWidth;
@@ -1810,7 +2206,7 @@ function render(terminalAge = 0) {
     ctx.setTransform(arena.width / camera.width, 0, 0, arena.height / camera.height, 0, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.save();
-    ctx.translate(-camera.x, -camera.y);
+    ctx.translate(-camera.x + shakeX, -camera.y + shakeY);
     drawForest(world, camera, time);
     MoltFX.arenaUltimate(ctx, ultimate, false);
     drawSites(world, camera);
@@ -1822,7 +2218,8 @@ function render(terminalAge = 0) {
             inView(camera, effect.actor, 65)) {
             const { actor } = effect;
             const life = (effect.remaining - terminalAge) / effect.duration;
-            const draw = actor.kind === "boss" || actor.kind === "nymph" ? drawMantis : drawCreeper;
+            const draw = actor.kind === "boss" || actor.kind === "nymph" ? drawMantis
+                : actor.kind === "pod" ? drawPod : drawCreeper;
             ctx.save();
             ctx.globalAlpha = life;
             draw(actor, time, .2 + (1 - life) * .8);
@@ -1846,6 +2243,7 @@ function render(terminalAge = 0) {
         const collapse = game.phase === "lost" ? Math.min(1, terminalAge / .33) : 0;
         if (actor === player) drawHunter(actor, time, collapse);
         else if (actor.kind === "boss" || actor.kind === "nymph") drawMantis(actor, time);
+        else if (actor.kind === "pod") drawPod(actor, time);
         else drawCreeper(actor, time);
     }
     drawSkillParts(Infinity);
@@ -1868,6 +2266,10 @@ function render(terminalAge = 0) {
     }
 
     MoltAtmosphere.foreground(ctx, game, reducedMotion.matches, terminalAge, camera);
+    drawOverhead(camera, time);
+    drawLevelUp();
+    drawStreak(time);
+    drawNumbers();
     ctx.restore();
     drawDestination(camera, game.destination);
     if (routeMotif) {
@@ -1889,7 +2291,8 @@ function render(terminalAge = 0) {
     byId("bossHealth").hidden = !boss || boss.hp <= 0;
     if (boss) {
         const phase = boss.phase || 1;
-        setText("bossPhase", phase + "단계 · " + bossPhases[phase]);
+        setText("bossPhase", boss.molt > 0 ? "탈피 중 · 약점 노출"
+            : phase + "단계 · " + bossPhases[phase]);
         setProgress("bossProgress", boss.hp, boss.maxHP);
     }
     const rewards = game.regionRewards;
@@ -1920,6 +2323,20 @@ function render(terminalAge = 0) {
     }
 }
 
+function updateShake(now) {
+    const { jolt } = game;
+    let trauma = Math.max(0, shake.trauma - 3 * (now - shake.at) / 1000);
+    if (jolt.serial !== shake.serial) {
+        trauma = Math.max(trauma, jolt.strength);
+        shake = { serial: jolt.serial, trauma, angle: jolt.angle, at: now };
+    }
+    // The augment panel keeps the fight running; the page behind it must stay still.
+    const swing = reducedMotion.matches || !augmentPanel.hidden ? 0
+        : 4 * trauma * Math.cos((now - shake.at) / 1000 * Math.PI * 60);
+    shakeX = Math.round(Math.cos(shake.angle) * swing);
+    shakeY = Math.round(Math.sin(shake.angle) * swing);
+}
+
 function tick(now) {
     if (game && (arenaNeedsResize || arenaPixelRatio !== (window.devicePixelRatio || 1))) {
         resizeArena();
@@ -1934,8 +2351,10 @@ function tick(now) {
             sound?.observe(game);
         }
         if (game.phase === "playing") {
+            updateShake(now);
             render();
         } else {
+            shakeX = shakeY = 0;
             if (terminalAt === undefined) {
                 terminalAt = now;
                 resetInput();

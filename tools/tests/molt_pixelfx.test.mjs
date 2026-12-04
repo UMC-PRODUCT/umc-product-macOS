@@ -706,7 +706,11 @@ test('every catalog ID reaches drawImage through combat or the expedition scene'
         // Deliberate route, visual clock, and combat-state fixture for long-lived ambient motifs.
         game = new MoltGame('드루이드');
         game.haste = 2;
-        Object.assign(game.enemies[0], { stun: 2, poison: 2, slow: 2 });
+        ['stun', 'poison', 'slow'].forEach((timer, index) => {
+            const enemy = game.enemies[index];
+            Object.assign(enemy, { x: game.player.x + 14 + index * 7, y: game.player.y, hp: 40 });
+            enemy[timer] = 2;
+        });
         render();
         game.boss = { phase: 3, hp: 300, maxHP: 300, x: 150, y: 60 };
         for (let frame = 1; frame <= 365; frame++) {
@@ -1089,4 +1093,525 @@ test('lob shadows follow flight, then depth effects land and deploy at engine po
         effect.slot === 'e' && effect.kind === 'zone')`);
     assert.deepEqual([detonation.x, detonation.y], [mine.x, mine.y]);
     assert.ok(evaluate("!game.effects.some(effect => effect.kind === 'install')"));
+});
+
+// MARK: - Brood enemies, boss molt, camera shake, seed and resonance text
+
+const broodHarness = options => {
+    const harness = makeHarness(options);
+    harness.evaluate(`
+        game = new MoltGame('해머 전사');
+        broodSheet.naturalWidth = 128;
+        broodSheet.naturalHeight = 96;
+        var broodDraws = [];
+        const sheetDraw = ctx.drawImage;
+        ctx.drawImage = function (image, ...args) {
+            if (image === broodSheet) broodDraws.push({ args, filter: ctx.filter });
+            return sheetDraw.call(this, image, ...args);
+        };
+    `);
+    return harness;
+};
+
+const broodEnemy = (kind, attack = null, extra = {}) => JSON.stringify({
+    kind, x: 200, y: 140, hp: 20, maxHP: 20, elite: false, flash: 0, stun: 0, slow: 0,
+    attack, exposed: 0, warded: 0, facing: 0, ...extra
+});
+
+const cameraOf = evaluate => JSON.parse(
+    evaluate('JSON.stringify(followCamera(game.world, game.player))'));
+
+const drawBrood = (evaluate, enemy) => {
+    evaluate(`broodDraws.length = 0; drawCreeper(${enemy}, 1);`);
+    return evaluate('broodDraws.map(({ args, filter }) => ({ row: args[1], filter }))');
+};
+
+const cameraTranslate = primitives => {
+    const start = primitives.findIndex(([method]) => method === 'setTransform');
+    return primitives.slice(start).find(([method]) => method === 'translate').slice(1);
+};
+
+test('new enemy effects ignore their hit shape', () => {
+    const { frames, primitives, context, evaluate } = makeHarness({ trace: true });
+    evaluate(`game = new MoltGame('해머 전사');`);
+    for (const kind of ['spit', 'shard', 'burst', 'molt', 'leap', 'whip']) {
+        context.effectFixture = {
+            kind, x: 240, y: 158, angle: .4, color: '#c2f292', duration: .4, remaining: .25
+        };
+        const render = (radius, width) => {
+            primitives.length = frames.length = 0;
+            Object.assign(context.effectFixture, { radius, width });
+            evaluate('drawEffect(effectFixture)');
+            return [...primitives, ...frames];
+        };
+        const wide = render(180, 2.7);
+        assert.ok(wide.length > 0, `${kind} draws something`);
+        assert.deepEqual(wide, render(30, .5), kind);
+    }
+});
+
+test('new brood kinds draw from the existing sheet with their own tint', () => {
+    const { evaluate } = broodHarness();
+    const filters = {};
+    for (const kind of ['mite', 'spitter', 'burster', 'warder', 'hopper', 'lasher']) {
+        const draws = drawBrood(evaluate, broodEnemy(kind));
+        assert.equal(draws.length, 1, `${kind} draws the sheet once`);
+        assert.equal(draws[0].row, ['warder', 'lasher'].includes(kind) ? 48 : 0, kind);
+        filters[kind] = draws[0].filter;
+    }
+    const elite = drawBrood(evaluate, broodEnemy('mite', null, { elite: true }))[0].filter;
+    const tints = [filters.spitter, filters.burster, filters.warder,
+        filters.hopper, filters.lasher];
+    assert.equal(new Set([...tints, elite]).size, 6, 'five kinds and the elite differ');
+    assert.ok(tints.every(tint => tint && tint !== filters.mite));
+    evaluate(`broodDraws.length = 0; drawPod(${broodEnemy('pod', null, { hatching: 0 })}, 1);`);
+    assert.equal(evaluate('broodDraws.length'), 0, 'the pod never touches the brood sheet');
+});
+
+test('reduced motion removes shake and brood flicker but keeps the cue', () => {
+    const { primitives, preference, evaluate } = broodHarness({ trace: true });
+    preference.matches = true;
+    evaluate('start(); game.enemies = []; tick(0);');
+    for (const [steps, strength] of [[7, .3], [9, .5], [19, .8]]) {
+        evaluate(`game.impact(${steps}, ${strength}, 0); tick(16);`);
+        primitives.length = 0;
+        evaluate('render();');
+        const camera = cameraOf(evaluate);
+        const [x, y] = cameraTranslate(primitives);
+        assert.ok(x === -camera.x && y === -camera.y, `strength ${strength}`);
+    }
+    const fuse = remaining => ({ remaining, duration: .6, angle: 0, kind: 'burst' });
+    const filters = [.5, .2].map(remaining => {
+        return drawBrood(evaluate, broodEnemy('burster', fuse(remaining)))[0].filter;
+    });
+    assert.equal(filters[0], filters[1], 'the fuse holds one tint');
+    assert.ok(filters[0].includes('brightness'), 'the fuse stays lit');
+    primitives.length = 0;
+    const spit = { remaining: .2, duration: .6, angle: 0, kind: 'spit' };
+    evaluate(`drawCreeper(${broodEnemy('spitter', spit)}, 1);`);
+    assert.ok(primitives.some(([method, ...args]) => method === 'fillRect' &&
+        args[0] === 208 && args[1] === 130 && args[2] === 1 && args[3] === 1), 'glint pixel');
+});
+
+test('camera shake stays within four pixels and settles', () => {
+    const { primitives, evaluate } = broodHarness({ trace: true });
+    evaluate('start(); augmentPanel.hidden = true; game.enemies = []; tick(0);');
+    const offset = () => {
+        primitives.length = 0;
+        evaluate('render();');
+        const camera = cameraOf(evaluate);
+        const [x, y] = cameraTranslate(primitives);
+        return [x + camera.x, y + camera.y];
+    };
+    const before = evaluate(`JSON.stringify(followCamera(game.world, game.player))`);
+    evaluate('game.impact(19, .8, 0); tick(16);');
+    const [shakeX, shakeY] = offset();
+    assert.ok(Number.isInteger(shakeX) && Number.isInteger(shakeY));
+    assert.ok(Math.abs(shakeX) <= 4 && Math.abs(shakeY) <= 4);
+    assert.ok(Math.abs(shakeX) + Math.abs(shakeY) > 0, 'the molt frame moves the view');
+    assert.equal(evaluate(`JSON.stringify(followCamera(game.world, game.player))`), before);
+    evaluate('tick(316);');
+    const [settledX, settledY] = offset();
+    assert.ok(settledX === 0 && settledY === 0, 'settled after 0.3 s');
+    evaluate('game.impact(19, .8, 0); tick(332); pause();');
+    const [pausedX, pausedY] = offset();
+    assert.ok(pausedX === 0 && pausedY === 0, 'paused redraw');
+    assert.equal(evaluate(`JSON.stringify(followCamera(game.world, game.player))`), before);
+});
+
+test('the elementalist aid label stays 얼음창 while its special is 연쇄 번개', () => {
+    const { evaluate } = makeHarness();
+    evaluate(`lead.value = '해머 전사'; aid.value = '원소술사'; start();`);
+    assert.equal(evaluate(`byId('aidControl').textContent`), '얼음창');
+    evaluate(`lead.value = '원소술사'; aid.value = ''; start();`);
+    assert.equal(evaluate(`techniqueButtons.get('special').name.textContent`), '연쇄 번개');
+});
+
+test('the result shows the seed only for seeded expeditions', () => {
+    const { evaluate } = makeHarness();
+    evaluate(`start(); augmentPanel.contains = () => false;`);
+    evaluate(`game.phase = 'won'; showOverlay('won');`);
+    assert.equal(evaluate('game.seed'), null);
+    assert.equal(evaluate(`byId('overlaySeedRow').hidden`), true);
+    evaluate(`modal = null; game.seed = 0x7EA; showOverlay('won');`);
+    assert.equal(evaluate(`byId('overlaySeedRow').hidden`), false);
+    assert.equal(evaluate(`byId('overlaySeed').textContent`), '000007EA');
+});
+
+test('resonance text appears on a card and in the result list', () => {
+    const { context, evaluate } = makeHarness();
+    evaluate(`start(); augmentPanel.contains = () => false; augmentPanel.hidden = true;`);
+    const { getContext } = context.document.createElement();
+    const node = () => {
+        const item = {
+            children: [], textContent: '', className: '', dataset: {}, style: {}, getContext,
+            width: 480, height: 270,
+            setAttribute() {}, addEventListener() {}, focus() {},
+            append(...children) { item.children.push(...children); },
+            replaceChildren(...children) { item.children = children; }
+        };
+        return item;
+    };
+    const texts = item => [String(item.textContent), ...(item.children ?? []).flatMap(texts)];
+    context.document.createElement = node;
+    evaluate(`
+        game.augments.set('사냥 감각', 3);
+        game.augments.set('유리날개', 3);
+        game.pendingAugments = 1;
+        game.cards = ['유리날개', '응급 회복', '사냥 감각'];
+        game.cardDescriptions = game.cards.map(name => game.describeAugment(name));
+        for (const id of ['cards', 'augmentRanks']) {
+            const holder = byId(id);
+            holder.children = [];
+            holder.append = (...children) => holder.children.push(...children);
+            holder.replaceChildren = (...children) => { holder.children = children; };
+        }
+        toggleAugments();
+    `);
+    const cards = evaluate(`byId('cards')`).children.map(texts);
+    assert.ok(cards[0].includes('공명 발동 · 겹날개 — 반복 피해 +12%p'));
+    assert.ok(cards[2].includes('공명 발동 · 겹날개 — 반복 피해 +12%p'));
+    assert.ok(!cards[1].some(text => text.includes('공명')), 'unrelated card');
+    evaluate(`closeAugments(false); showOverlay('won');`);
+    const list = evaluate(`byId('augmentRanks')`).children.map(texts).flat();
+    assert.ok(list.includes('공명 · 겹날개'));
+});
+
+test('the boss banner names the molt', () => {
+    const { evaluate } = makeHarness();
+    evaluate(`
+        start();
+        game.boss = { phase: 2, hp: 300, maxHP: 300, x: 150, y: 60, molt: 1 };
+        render();
+    `);
+    assert.equal(evaluate(`byId('bossPhase').textContent`), '탈피 중 · 약점 노출');
+    evaluate('game.boss.molt = 0; render();');
+    assert.equal(evaluate(`byId('bossPhase').textContent`), '2단계 · 도약 돌진');
+});
+
+// MARK: - Round 2 silhouette slots, immersion feedback and brood identity
+
+const styleForms = () => {
+    const table = script('molt-fx-skills.js');
+    const forms = new Map();
+    let job = null;
+    for (const row of table.slice(table.indexOf('const styles = {')).split('\n')) {
+        if (row === '    };') break;
+        const name = row.match(/^        "(.+)": \[$/);
+        if (name) forms.set(job = name[1], []);
+        const form = row.match(/^            \["(\w+)"/);
+        if (form) forms.get(job).push(form[1]);
+    }
+    return forms;
+};
+
+const expectedForms = {
+    '검사': ['parry', 'blade', 'pommel', 'cut', 'crescent'],
+    '암살자': ['shade', 'veil', 'dagger', 'stab', 'eclipse'],
+    '창술사': ['spearSweep', 'spear', 'pin', 'lance', 'skewer'],
+    '격투가': ['uppercut', 'shoulder', 'trip', 'jab', 'flurry'],
+    '해머 전사': ['slam', 'bastion', 'hammer', 'maul', 'quake'],
+    '거너': ['round', 'recoil', 'slug', 'pellet', 'barrage'],
+    '궁수': ['needle', 'fletch', 'snare', 'shaft', 'rain'],
+    '포격수': ['shell', 'chaff', 'mine', 'lob', 'salvo'],
+    '원소술사': ['lightning', 'ice', 'ember', 'frostBolt', 'tempest'],
+    '비전술사': ['portal', 'beam', 'void', 'mote', 'rift'],
+    '성기사': ['sanctuary', 'blessing', 'shieldRam', 'mace', 'judgment'],
+    '사령술사': ['spirit', 'tether', 'soul', 'wisp', 'legion'],
+    '드루이드': ['roots', 'thorns', 'vines', 'sprout', 'grove'],
+    '연금술사': ['venom', 'mist', 'flask', 'dram', 'miasma'],
+    '엔지니어': ['coil', 'pressure', 'discharge', 'rivet', 'overload'],
+    '낫술사': ['reap', 'scytheBack', 'moon', 'sickle', 'harvest'],
+    '채찍술사': ['hook', 'chain', 'lash', 'crack', 'maelstrom'],
+    '원반 사냥꾼': ['disc', 'crossDisc', 'orbit', 'chakram', 'cyclone'],
+    '변신술사': ['pounce', 'mane', 'claws', 'rake', 'savage']
+};
+
+const silhouette = ({ context, evaluate }, job, slot, patch = '') => {
+    context.activeJob = job;
+    context.activeSlot = slot;
+    return evaluate(`JSON.stringify((() => {
+        game = new MoltGame(activeJob);
+        game.enemies = [];
+        const shape = () => {
+            ${patch}
+            const frame = MoltSkillFX.prepare(game,
+                followCamera(game.world, game.player), 0, false, 0);
+            return [frame.solids, frame.ground].map(parts => parts.map(part => (
+                [part.depth, part.x, part.y, part.alpha, part.points]
+            )));
+        };
+        game.update(1 / 60, { [activeSlot]: true });
+        let parts = shape();
+        for (let step = 0; step < 48 && !parts[0].length && !parts[1].length; step++) {
+            game.update(1 / 60, {});
+            parts = shape();
+        }
+        return parts;
+    })())`);
+};
+
+test('every job carries five silhouette forms and keeps its QWE trio', () => {
+    const forms = styleForms();
+    assert.equal(forms.size, 19);
+    assert.deepEqual(Object.fromEntries(forms), expectedForms);
+    const names = [...forms.values()].flat();
+    assert.equal(names.length, 19 * 5);
+    assert.equal(new Set(names).size, 95, 'every form name is its own');
+});
+
+test('the attack and ultimate slots add 38 silhouettes of their own', () => {
+    const harness = makeHarness();
+    const newcomers = new Set();
+    for (const [job, forms] of styleForms()) {
+        const shapes = ['special', 'w', 'e', 'attack', 'r'].map(slot => (
+            silhouette(harness, job, slot)
+        ));
+        for (const [index, shape] of shapes.entries()) {
+            assert.notEqual(shape, '[[],[]]', `${job} ${forms[index]} draws nothing`);
+        }
+        assert.equal(new Set(shapes).size, 5, `${job} draws each slot differently`);
+        newcomers.add(shapes[3]).add(shapes[4]);
+    }
+    assert.equal(newcomers.size, 38);
+});
+
+test('a silhouette never follows an effect from an unequipped job', () => {
+    const harness = makeHarness();
+    assert.notEqual(silhouette(harness, '검사', 'attack'), '[[],[]]');
+    assert.equal(silhouette(harness, '검사', 'attack',
+        "for (const effect of game.effects) effect.job = '변신술사';"), '[[],[]]');
+});
+
+test('the immersion passes cap numbers, telegraphs and status marks', () => {
+    const { evaluate, frames, primitives, preference } = makeHarness({ trace: true });
+    evaluate(`
+        start();
+        game.enemies = [];
+        const cues = ['burst', 'leap', 'charge', 'whip', 'spit', 'gore'];
+        const timers = ['stun', 'poison', 'slow', 'exposed', 'mark'];
+        cues.forEach((cue, index) => game.enemies.push({
+            kind: 'mite', x: game.player.x + 10 + index, y: game.player.y, hp: 10, maxHP: 10,
+            radius: 8, attack: { kind: cue, duration: .5, remaining: .3, sequence: 1 }
+        }));
+        for (let index = 0; index < 10; index++) {
+            const enemy = { kind: 'mite', x: game.player.x - 10 - index, y: game.player.y,
+                hp: 10, maxHP: 10, radius: 8 };
+            enemy[timers[index % timers.length]] = 2;
+            game.enemies.push(enemy);
+        }
+        game.numbers = Array.from({ length: 20 }, (ignored, index) => ({
+            x: game.player.x, y: game.player.y - 10, amount: index + 1,
+            kind: 'damage', age: .1, life: .6
+        }));
+    `);
+    const counts = () => {
+        frames.length = primitives.length = 0;
+        evaluate('drawOverhead(followCamera(game.world, game.player), 1); drawNumbers();');
+        const ids = frames.map(frame => frame.id);
+        return [
+            primitives.filter(([method]) => method === 'strokeText').length,
+            ids.filter(id => id === 'ui/exclamation').length,
+            ids.filter(id => id.startsWith('status/')).length
+        ];
+    };
+    assert.deepEqual(counts(), [12, 3, 6]);
+    preference.matches = true;
+    assert.deepEqual(counts(), [6, 3, 4]);
+});
+
+const finishSheets = [
+    ['검사', 'swing', 'melee/double-slash'],
+    ['암살자', 'swing', 'melee/thrust'],
+    ['창술사', 'shot', 'melee/dagger-flurry'],
+    ['격투가', 'swing', 'melee/heavy-cleave'],
+    ['해머 전사', 'swing', 'melee/spin-slash'],
+    ['거너', 'release', 'projectiles/muzzle-shotgun'],
+    ['궁수', 'hit', 'impacts/crit-hit'],
+    ['포격수', 'zone', 'explosions/grenade'],
+    ['원소술사', 'shot', 'ice/ice-lance'],
+    ['원소술사', 'hit', 'ice/ice-spikes'],
+    ['비전술사', 'shot', 'arcane/arcane-missiles'],
+    ['성기사', 'hit', 'holy/holy-pillar'],
+    ['사령술사', 'shot', 'fire/spirit-flame'],
+    ['드루이드', 'zone', 'nature/thorns'],
+    ['연금술사', 'zone', 'nature/spore-burst'],
+    ['엔지니어', 'shot', 'projectiles/plasma-shot'],
+    ['낫술사', 'swing', 'melee/heavy-cleave'],
+    ['채찍술사', 'shot', 'nature/vine-whip'],
+    ['원반 사냥꾼', 'hit', 'arcane/mana-burst'],
+    ['변신술사', 'hit', 'impacts/hit-spark']
+];
+
+test('only the finishing blow of a chain paints its own sheet', () => {
+    const { frames, evaluate, context } = makeHarness();
+    evaluate(`game = new MoltGame('검사');`);
+    const resolve = (job, kind, variant) => {
+        frames.length = 0;
+        context.chainFixture = {
+            kind, job, channel: 'attack', variant, duration: .4, remaining: .2
+        };
+        evaluate(`MoltFX.combat(ctx, chainFixture, .5,
+            { run: game, size: 20, x: 240, y: 158 })`);
+        return frames.map(frame => frame.id).join();
+    };
+    for (const [job, kind, sheet] of finishSheets) {
+        assert.equal(resolve(job, kind, 'finish'), sheet, `${job} ${kind} finish`);
+        const opens = new Set([0, 1, 2].map(() => resolve(job, kind, 'open')));
+        assert.ok(opens.size > 1 || !opens.has(sheet), `${job} ${kind} open`);
+    }
+});
+
+const broodParts = (harness, enemy) => {
+    const { evaluate, primitives } = harness;
+    primitives.length = 0;
+    evaluate(`broodParts(${enemy}, 1, 0, false, false);`);
+    return primitives
+        .filter(([method]) => ['moveTo', 'lineTo', 'fillRect', 'ellipse'].includes(method))
+        .map(([method, ...args]) => [method, ...args.slice(0, 4)]);
+};
+
+const expectedParts = {
+    mite: [['moveTo', 10, -8], ['lineTo', 13, -12], ['moveTo', 11, -7], ['lineTo', 15, -10],
+        ['fillRect', -6, 1, 1, 2], ['fillRect', -1, 1, 1, 2], ['fillRect', 4, 1, 1, 2]],
+    beetle: [['moveTo', 9, -8], ['lineTo', 16, -13], ['lineTo', 17, -11], ['lineTo', 12, -5],
+        ['moveTo', 10, -8], ['lineTo', 16, -12], ['moveTo', -6, -9], ['lineTo', -6, -3],
+        ['moveTo', -1, -9], ['lineTo', -1, -3], ['moveTo', 4, -9], ['lineTo', 4, -3]],
+    spitter: [['moveTo', -11, -5], ['lineTo', -14, -9], ['lineTo', -12, -12],
+        ['ellipse', -7, -7, 5, 4], ['ellipse', -7, -7, 4, 3], ['fillRect', -8, -9, 1, 1]],
+    burster: [['ellipse', -5, -10, 2, 2], ['fillRect', -5, -11, 1, 1],
+        ['ellipse', 0, -10, 2, 2], ['fillRect', 0, -11, 1, 1],
+        ['ellipse', 5, -10, 2, 2], ['fillRect', 5, -11, 1, 1]],
+    warder: [['moveTo', 7, -9], ['lineTo', 9, -17], ['moveTo', 4, -10], ['lineTo', 4, -18],
+        ['fillRect', 9, -18, 1, 1], ['fillRect', 4, -19, 1, 1]],
+    hopper: [['moveTo', -6, -2], ['lineTo', -11, -12], ['lineTo', -13, 1],
+        ['moveTo', -6, -3], ['lineTo', -11, -11], ['moveTo', -2, -2], ['lineTo', -6, -11],
+        ['lineTo', -8, 1], ['fillRect', -12, -13, 2, 2]],
+    lasher: [['moveTo', -9, -4], ['lineTo', -15, -8], ['lineTo', -19, -5], ['lineTo', -22, -9],
+        ['fillRect', -23, -10, 2, 2], ['fillRect', -10, -6, 2, 2]]
+};
+
+test('each brood species overpaints its own silhouette parts', () => {
+    const harness = broodHarness({ trace: true });
+    harness.preference.matches = true;
+    const outlines = new Set();
+    for (const [kind, expected] of Object.entries(expectedParts)) {
+        const drawn = broodParts(harness, broodEnemy(kind));
+        assert.deepEqual(drawn, expected, kind);
+        outlines.add(JSON.stringify(drawn));
+    }
+    assert.equal(outlines.size, 7, 'no two species share an outline');
+    assert.deepEqual(broodParts(harness, broodEnemy('swarmling')), [], 'unknown kinds fall back');
+});
+
+test('reduced motion freezes every new feedback pass in place', () => {
+    const harness = broodHarness({ trace: true });
+    const { evaluate, frames, primitives, preference } = harness;
+    preference.matches = true;
+    evaluate(`
+        start();
+        game.enemies = [{ kind: 'hopper', x: game.player.x + 14, y: game.player.y, hp: 10,
+            maxHP: 10, radius: 8, stun: 2 }];
+        game.numbers = [{ x: game.player.x, y: game.player.y - 8, amount: 12, kind: 'crit',
+            age: .2, life: .8 }];
+        game.streak = { count: 7, best: 7, idle: .4 };
+        game.effects = [{ kind: 'levelup', x: game.player.x, y: game.player.y - 20,
+            duration: .9, remaining: .6 }];
+    `);
+    const snapshot = time => {
+        frames.length = primitives.length = 0;
+        evaluate(`
+            drawOverhead(followCamera(game.world, game.player), ${time});
+            drawLevelUp();
+            drawStreak(${time});
+            drawNumbers();
+            broodParts(game.enemies[0], ${time}, 2, false, false);
+        `);
+        return JSON.stringify([frames, primitives]);
+    };
+    assert.equal(snapshot(1), snapshot(7.3));
+    assert.ok(snapshot(1).length > 200, 'the frozen pass still draws the cues');
+});
+
+test('an enemy telegraph never discloses its hit shape', () => {
+    const { frames, primitives, context, evaluate } = makeHarness({ trace: true });
+    evaluate(`game = new MoltGame('해머 전사');`);
+    const forbidden = [180, 30, 2.7, .5, 118, 92];
+    for (const kind of ['leap', 'whip']) {
+        primitives.length = frames.length = 0;
+        context.cueFixture = {
+            kind, x: 240, y: 158, angle: .4, radius: 30, width: .5, inner: 2.7,
+            duration: .4, remaining: .25, color: '#c2f292',
+            landing: { x: 330, y: 158 }
+        };
+        evaluate('drawEffect(cueFixture)');
+        const radii = primitives.flatMap(([method, ...args]) => (
+            method === 'ellipse' ? [args[2], args[3]] : method === 'arc' ? [args[2]] : []
+        ));
+        assert.deepEqual(radii.filter(radius => forbidden.includes(radius)), [], kind);
+        const near = primitives.filter(([method, ...args]) => (
+            typeof args[0] === 'number' && Math.abs(args[0] - 330) <= 8 &&
+            Math.abs(args[1] - 158) <= 8 && method !== 'translate'
+        ));
+        assert.deepEqual(near, [], `${kind} keeps away from the landing spot`);
+    }
+});
+
+test('the result shows the best streak only from three kills up', () => {
+    const { evaluate } = makeHarness();
+    evaluate(`start(); augmentPanel.contains = () => false;`);
+    const show = streak => {
+        evaluate(`modal = null; game.streak = ${streak};
+            game.phase = 'won'; showOverlay('won');`);
+        return [evaluate(`byId('overlayStreakRow').hidden`),
+            evaluate(`byId('overlayStreak').textContent`)];
+    };
+    const best = count => `{ count: 0, best: ${count}, idle: 0 }`;
+    assert.equal(show(best(0))[0], true);
+    assert.equal(show(best(2))[0], true);
+    assert.deepEqual(show(best(3)), [false, '×3']);
+    assert.deepEqual(show(best(12)), [false, '×12']);
+    assert.equal(show('undefined')[0], true, 'a missing contract hides the row');
+});
+
+test('a status shows once, over its own enemy, and the stun outranks the rest', () => {
+    const { frames, evaluate } = makeHarness();
+    evaluate(`
+        start();
+        game.enemies = ['stun', 'poison', 'slow'].map((timer, index) => {
+            const enemy = { kind: 'mite', x: game.player.x + 12 + index * 7, y: game.player.y,
+                hp: 10, maxHP: 10, radius: 8 };
+            enemy[timer] = 2;
+            return enemy;
+        });
+    `);
+    const sweep = pass => {
+        frames.length = 0;
+        evaluate(pass);
+        return frames.map(frame => frame.id).filter(id => id.startsWith('status/'));
+    };
+    assert.deepEqual(sweep(`MoltAtmosphere.foreground(ctx, game, false, 0,
+        followCamera(game.world, game.player));`), [], 'the atmosphere stopped marking brood');
+    assert.deepEqual(sweep('drawOverhead(followCamera(game.world, game.player), 1);').sort(),
+        ['status/poisoned', 'status/slowed', 'status/stunned']);
+    evaluate(`game.enemies = [game.enemies[0]];
+        Object.assign(game.enemies[0], { poison: 2, slow: 2 });`);
+    assert.deepEqual(sweep('drawOverhead(followCamera(game.world, game.player), 1);'),
+        ['status/stunned']);
+});
+
+test('a leaping hopper lifts its body and leaves the shadow on the ground', () => {
+    const harness = broodHarness({ trace: true });
+    const { evaluate, primitives, preference } = harness;
+    preference.matches = true;
+    const pose = attack => {
+        primitives.length = 0;
+        evaluate(`drawCreeper(${broodEnemy('hopper', attack)}, 1);`);
+        const shadow = primitives.find(([method]) => method === 'ellipse');
+        const body = primitives.find(([method]) => method === 'translate');
+        return [shadow.slice(1, 3), body.slice(1, 3)];
+    };
+    const leap = { kind: 'leap', duration: .5, remaining: .25, sequence: 2 };
+    assert.deepEqual(pose(leap), [[200, 143], [200, 132]]);
+    assert.deepEqual(pose(null), [[200, 143], [200, 140]]);
 });
