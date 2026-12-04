@@ -19,6 +19,9 @@
         won: ["dialog", 6, .93, .12],
         lost: ["dialog", 6, .87, .12],
     };
+    const telegraphs = {
+        spit: .42, burst: .6, gore: .36, charge: .5, leap: .46, whip: .4,
+    };
     const attackMix = ["attack", 2, .74, .12];
     const attackStageMix = ["attack-stage", 2, .74, .12];
     const abilities = {
@@ -270,9 +273,12 @@
             const telegraph = enemy.attack;
             if (!telegraph || heardAttacks.has(telegraph)) continue;
             heardAttacks.add(telegraph);
-            if (telegraph.kind !== "spit" && telegraph.kind !== "burst") continue;
+            if (telegraph.sequence >= 2) continue;
+            const loudness = telegraphs[telegraph.kind];
+            if (!loudness) continue;
+            // The boss charge keeps its own cleave cue, so the brood voice stays out.
+            if (telegraph.kind === "charge" && enemy.kind === "boss") continue;
             // Priority 3 keeps a telegraph from pushing out damage or boss cues.
-            const loudness = telegraph.kind === "burst" ? .6 : .42;
             play("wing", pan(enemy.x), ["brood", 3, loudness, .25]);
         }
         if (aid && cooldowns.aid > previousAid + .03) play(aidCue(aid), 0, abilities.aid);

@@ -1323,58 +1323,54 @@ test('a warder shields allies within 84 until it dies', () => {
 
 test('zones introduce one new threat at a time', () => {
     const common = new Set(['mite', 'beetle', 'nymph']);
-    const kinds = zone => {
-        const found = new Set();
+    const debut = new Map();
+    const quarry = new Set();
+    for (const site of arena('거너').world.sites) {
         const game = arena('거너');
-        for (const site of game.world.sites.filter(candidate => candidate.zone === zone)) {
-            const sweep = (setup) => {
-                game.siteIndex = site.index;
-                game.enemies = [];
-                game.nextPackAt = 0;
-                setup();
-                tick(game);
-                for (const foe of game.enemies) found.add(foe.kind);
-                if (game.quarry) found.add(`quarry:${game.quarry.kind}`);
-            };
-            if (site.kind === 'trace') {
-                for (const traceIndex of [0, 1, 2]) {
-                    sweep(() => {
-                        game.siteIndex = site.index;
-                        game.traceIndex = traceIndex;
-                        Object.assign(game.player, game.destination);
-                    });
-                }
-            } else if (site.kind === 'hunt') {
+        const sweep = setup => {
+            game.siteIndex = site.index;
+            game.enemies = [];
+            game.nextPackAt = 0;
+            setup();
+            tick(game);
+            for (const foe of game.enemies) {
+                if (common.has(foe.kind) || debut.has(foe.kind)) continue;
+                debut.set(foe.kind, site.index);
+            }
+            if (game.quarry) quarry.add(game.quarry.kind);
+        };
+        if (site.kind === 'trace') {
+            for (const traceIndex of [0, 1, 2]) {
                 sweep(() => {
-                    game.quarry = null;
-                    game.packIndex = 0;
-                    Object.assign(game.player, { x: site.x, y: site.y });
+                    game.siteIndex = site.index;
+                    game.traceIndex = traceIndex;
+                    Object.assign(game.player, game.destination);
                 });
-            } else {
-                for (const packIndex of [0, 1, 2, 3]) {
-                    sweep(() => {
-                        game.packIndex = packIndex;
-                        Object.assign(game.player, packIndex ? game.denPosition(site) : site);
-                    });
-                }
+            }
+        } else if (site.kind === 'hunt') {
+            sweep(() => {
+                game.quarry = null;
+                game.packIndex = 0;
+                Object.assign(game.player, { x: site.x, y: site.y });
+            });
+            for (const packIndex of [1, 2, 3]) sweep(() => { game.packIndex = packIndex; });
+        } else {
+            for (const packIndex of [0, 1, 2, 3]) {
+                sweep(() => {
+                    game.packIndex = packIndex;
+                    Object.assign(game.player, packIndex ? game.denPosition(site) : site);
+                });
             }
         }
-        return found;
-    };
-    const [first, second, third, fourth] = [1, 2, 3, 4].map(kinds);
-    const quarry = new Set([first, second, third, fourth].flatMap(found =>
-        [...found].filter(kind => kind.startsWith('quarry:')).map(kind => kind.slice(7))));
+    }
+    assert.deepEqual([...debut], [
+        ['spitter', 4], ['pod', 7], ['burster', 8],
+        ['hopper', 9], ['warder', 12], ['lasher', 13]
+    ]);
+    assert.equal(new Set(debut.values()).size, debut.size, 'one new threat per site');
+    assert.ok([...debut.values()].every(index => index >= 4), 'zone 1 stays frozen');
     for (const species of quarry) assert.ok(common.has(species), species);
     assert.ok(quarry.size > 0);
-    const fresh = (found, ...earlier) => [...found].filter(kind =>
-        !kind.startsWith('quarry:') && !common.has(kind) && !earlier.some(set => set.has(kind)));
-    assert.deepEqual(fresh(first), []);
-    assert.deepEqual(fresh(second, first), ['spitter']);
-    assert.deepEqual(fresh(third, first, second), ['burster']);
-    assert.deepEqual(fresh(fourth, first, second, third), ['warder']);
-    assert.ok(!first.has('spitter') && !first.has('burster') && !first.has('warder'));
-    assert.ok(!second.has('burster') && !second.has('warder'));
-    assert.ok(!third.has('warder'));
 });
 
 function recorder(game) {
@@ -1824,4 +1820,458 @@ test('emergency recovery keeps its diminishing table', () => {
     }
     assert.deepEqual(maxima.slice(0, 3), [115, 127, 136]);
     assert.equal(game.player.maxHP, 160);
+});
+
+// MARK: - Chain combos, brood telegraphs, damage numbers and session length
+
+const chains = new Map([
+    ['검사', { rate: .38, paces: [1, 1], damage: [17, 25] }],
+    ['암살자', { rate: .30, paces: [.7, 1.35], damage: [13, 14] }],
+    ['창술사', { rate: .47, paces: [1, .62, .62], damage: [22, 14, 14] }],
+    ['격투가', { rate: .28, paces: [.8, .8, 1.5], damage: [14, 14, 16] }],
+    ['해머 전사', { rate: .73, paces: [1, .8], damage: [35, 30] }],
+    ['거너', { rate: .21, paces: [.85, .85, 1.33], damage: [9, 9, 9] }],
+    ['궁수', { rate: .62, paces: [.8, 1.2], damage: [25, 27] }],
+    ['포격수', { rate: .77, paces: [1, .7], damage: [30, 22] }],
+    ['원소술사', { rate: .45, paces: [.9, .9, 1.3], damage: [19, 19, 23] }],
+    ['비전술사', { rate: .49, paces: [1, 1], damage: [22, 23] }],
+    ['성기사', { rate: .48, paces: [1, 1, 1.2], damage: [23, 23, 28] }],
+    ['사령술사', { rate: .47, paces: [1, .72], damage: [20, 15] }],
+    ['드루이드', { rate: .49, paces: [.85, 1.2], damage: [20, 22] }],
+    ['연금술사', { rate: .57, paces: [.8, .8, 1.4], damage: [17, 17, 17] }],
+    ['엔지니어', { rate: .40, paces: [1, 1, 1], damage: [17, 17, 17] }],
+    ['낫술사', { rate: .54, paces: [1, .85], damage: [21, 19] }],
+    ['채찍술사', { rate: .42, paces: [.8, 1.25], damage: [18, 19] }],
+    ['원반 사냥꾼', { rate: .62, paces: [1, .75], damage: [16, 13] }],
+    ['변신술사', { rate: .32, paces: [1, .65, .65], damage: [15, 10, 10] }]
+]);
+
+// Area jobs resolve at their own reach, so the dummy stands where the swing lands.
+const dummyGap = { 포격수: 142, 드루이드: 110, 연금술사: 115 };
+
+function chainGaps(job, laps = 2) {
+    const game = arena(job);
+    const { paces } = chains.get(job);
+    const fired = [];
+    let previous = 0;
+    const wanted = paces.length * laps + 1;
+    for (let step = 0; step < 1800 && fired.length < wanted; step++) {
+        tick(game, { attack: true });
+        if (game.cooldowns.attack > previous) fired.push(game.time);
+        previous = game.cooldowns.attack;
+    }
+    assert.equal(fired.length, wanted, `${job} fired ${fired.length} times`);
+    return fired.slice(1).map((at, index) => at - fired[index]);
+}
+
+function chainHit(job, hit) {
+    const game = arena(job);
+    for (let skip = 0; skip < hit; skip++) {
+        game.basic();
+        tick(game, {}, 48);
+    }
+    place(game, 'mite', game.player.x + (dummyGap[job] ?? 18), game.player.y,
+        { recovery: 9, hp: 4000, maxHP: 4000 });
+    game.numbers = [];
+    game.basic();
+    until(game, () => game.numbers.length > 0);
+    return game.numbers[0];
+}
+
+test('each job keeps its own basic attack rhythm while the input is held', () => {
+    const sequences = new Set();
+    for (const [job, { rate, paces }] of chains) {
+        const gaps = chainGaps(job);
+        for (const [index, gap] of gaps.entries()) {
+            const expected = rate * paces[index % paces.length];
+            assert.ok(Math.abs(gap - expected) <= .01,
+                `${job} gap ${index}: ${gap.toFixed(4)} instead of ${expected}`);
+        }
+        sequences.add(paces.map(pace => (rate * pace).toFixed(4)).join(' '));
+    }
+    assert.equal(sequences.size, chains.size, 'every job has its own interval sequence');
+});
+
+test('every chain position carries its own damage', () => {
+    for (const [job, { damage }] of chains) {
+        for (const [hit, expected] of damage.entries()) {
+            const number = chainHit(job, hit);
+            assert.equal(number.kind, 'damage', `${job} hit ${hit + 1}`);
+            assert.equal(number.amount, expected, `${job} hit ${hit + 1}`);
+        }
+    }
+});
+
+test('a full chain stays within a tenth of the old damage per second', () => {
+    for (const [job, { rate, paces, damage }] of chains) {
+        const gaps = chainGaps(job).slice(0, damage.length);
+        const dealt = damage.reduce((sum, hit) => sum + hit, 0);
+        const span = gaps.reduce((sum, gap) => sum + gap, 0);
+        const reference = dealt / (rate * paces.reduce((sum, pace) => sum + pace, 0));
+        const ratio = dealt / span / reference;
+        assert.ok(Math.abs(ratio - 1) < .1, `${job} moved ${((ratio - 1) * 100).toFixed(1)}%`);
+    }
+});
+
+test('a basic chain survives half a second of silence and restarts past it', () => {
+    for (const [silence, expected] of [[.5, 1], [.56, 0]]) {
+        const game = arena('검사');
+        game.basic();
+        assert.equal(game.combo.index, 1);
+        until(game, () => game.cooldowns.attack === 0);
+        tick(game, {}, Math.round(silence * 120));
+        assert.equal(game.combo.index, expected, `${silence}s of silence`);
+    }
+});
+
+test('each chain position labels its swing and its echo repeats the label', () => {
+    const game = rankAugments(arena('검사'), '유리날개');
+    const foe = place(game, 'mite', game.player.x + 18, game.player.y,
+        { recovery: 9, hp: 4000, maxHP: 4000 });
+    for (const variant of ['open', 'finish']) {
+        game.effects = [];
+        game.basic();
+        const swings = game.effects.filter(effect => effect.channel === 'attack');
+        assert.ok(swings.length > 0, variant);
+        for (const effect of swings) assert.equal(effect.variant, variant);
+        assert.ok(swings.some(effect => effect.kind === 'hit'), 'the hit carries the label');
+        const index = game.combo.index;
+        until(game, () => game.effects.some(effect => effect.channel === 'echo'));
+        const echo = game.effects.find(effect => effect.channel === 'echo');
+        assert.equal(echo.variant, variant, 'the echo keeps the label');
+        assert.equal(game.combo.index, index, 'the echo never advances the chain');
+        game.combo.idle = 0;
+    }
+    assert.ok(foe.hp < foe.maxHP);
+});
+
+test('a beetle gores a narrow wedge in front of itself', () => {
+    const game = arena();
+    const beetle = place(game, 'beetle', game.player.x + 20, game.player.y);
+    tick(game);
+    assert.equal(beetle.attack.kind, 'gore');
+    assert.equal(beetle.attack.range, 40);
+    assert.equal(beetle.attack.width, .8);
+    assert.ok(Math.abs(beetle.attack.duration - .57) < 1e-9);
+    const facing = game.player.hp;
+    until(game, () => beetle.attack === null);
+    assert.ok(game.player.hp < facing, 'the wedge catches a player in front');
+    assert.ok(Math.abs(beetle.recovery - .52) < .02);
+    assert.ok(Math.abs(beetle.exposed - .52) < .02);
+
+    const side = arena();
+    const flank = place(side, 'beetle', side.player.x + 20, side.player.y);
+    tick(side);
+    assert.equal(flank.attack.kind, 'gore');
+    side.player.x = flank.x;
+    side.player.y = flank.y + 30;
+    const spared = side.player.hp;
+    until(side, () => flank.attack === null);
+    assert.equal(side.player.hp, spared, 'the wedge misses from the side');
+});
+
+test('nymphs leave the charging to the brood that owns it', () => {
+    for (const siteIndex of [4, 8, 12]) {
+        const game = arena();
+        game.siteIndex = siteIndex;
+        game.player.maxHP = game.player.hp = 9000;
+        const nymph = place(game, 'nymph', game.player.x + 150, game.player.y);
+        assert.equal(nymph.chargeReady, false, `site ${siteIndex}`);
+        for (let step = 0; step < 15 * 120; step++) {
+            tick(game);
+            assert.notEqual(nymph.attack?.kind, 'charge', `site ${siteIndex}`);
+        }
+    }
+});
+
+test('a spawning sac never moves, never strikes and opens its own sites', () => {
+    const game = arena('드루이드');
+    const pod = place(game, 'pod', game.player.x + 110, game.player.y,
+        { recovery: 0, hp: 500, maxHP: 500 });
+    const spot = { x: pod.x, y: pod.y };
+    for (let lap = 0; lap < 6; lap++) {
+        game.basic();
+        tick(game, {}, 60);
+    }
+    assert.equal(pod.x, spot.x, 'a pull never drags the sac');
+    assert.equal(pod.y, spot.y);
+    assert.ok(pod.hp < pod.maxHP, 'the sac still takes damage');
+    assert.equal(pod.attack, null);
+    assert.deepEqual([...game.world.sites].flatMap(site =>
+        site.plan === 'nest' ? [site.index] : []), [7, 15]);
+});
+
+test('a living sac hatches on the clock and a dead one returns to the dens', () => {
+    const game = arena('거너');
+    const site = game.world.sites[7];
+    assert.equal(site.plan, 'nest');
+    game.siteIndex = 7;
+    game.packIndex = 0;
+    Object.assign(game.player, { x: site.x, y: site.y });
+    const den = game.denPosition(site);
+    game.nextPackAt = 0;
+    tick(game);
+    const pod = game.enemies.find(foe => foe.kind === 'pod');
+    assert.ok(pod, 'the first beat opens with the sac');
+    assert.equal(game.enemies.length, 4, 'the sac arrives with a full pattern');
+    assert.equal(pod.x, den.x);
+    assert.equal(pod.y, den.y);
+    assert.equal(game.packIndex, 1);
+    assert.equal(game.objective, `${site.name} · 산란낭 파괴`);
+
+    game.enemies = [pod];
+    game.nextPackAt = 0;
+    const away = Math.hypot(game.player.x - game.denPosition(site).x,
+        game.player.y - game.denPosition(site).y);
+    assert.ok(away > 56, 'the player is nowhere near the next den');
+    tick(game);
+    const hatched = game.enemies.filter(foe => foe !== pod);
+    assert.equal(hatched.length, 4, 'the clock hatches a fourth runner at the sac');
+    assert.equal(hatched.at(-1).kind, 'mite');
+    for (const foe of hatched) {
+        assert.ok(Math.hypot(foe.x - pod.x, foe.y - pod.y) < 40, foe.kind);
+    }
+
+    pod.hp = 0;
+    game.enemies = [];
+    game.packIndex = 2;
+    assert.equal(game.waitingForDen, true, 'a dead sac hands the site back to the dens');
+    Object.assign(game.player, game.denPosition(site));
+    game.nextPackAt = 0;
+    tick(game);
+    assert.equal(game.enemies.length, 3, 'the den sweeps with a plain pattern');
+    assert.equal(game.enemies.some(foe => foe.kind === 'pod'), false);
+});
+
+test('an ambush closes a ring around the player instead of a den', () => {
+    const game = arena('거너');
+    const site = game.world.sites[11];
+    assert.equal(site.plan, 'ambush');
+    game.siteIndex = 11;
+    game.packIndex = 0;
+    Object.assign(game.player, { x: site.x, y: site.y });
+    const spot = { x: game.player.x, y: game.player.y };
+    const ring = (beat, index) => {
+        const angle = -Math.PI / 2 + beat * Math.PI / 3 + index * Math.PI * 2 / 3;
+        return { x: spot.x + Math.cos(angle) * 92, y: spot.y + Math.sin(angle) * 92 };
+    };
+    game.nextPackAt = 0;
+    tick(game);
+    assert.equal(game.enemies.length, 3);
+    for (const [index, foe] of game.enemies.entries()) {
+        const spotted = ring(0, index);
+        assert.ok(Math.abs(foe.x - spotted.x) < 1e-9, `first beat ${index} x`);
+        assert.ok(Math.abs(foe.y - spotted.y) < 1e-9, `first beat ${index} y`);
+        assert.ok(Math.abs(foe.recovery - (.6 + index * .2)) < .02, `first beat ${index} wait`);
+    }
+    assert.equal(game.objective, `${site.name} · 포위 돌파 1/4`);
+    assert.equal(game.waitingForDen, false, 'the second beat needs no den');
+
+    game.enemies = [];
+    game.nextPackAt = 0;
+    tick(game);
+    assert.equal(game.enemies.length, 3);
+    for (const [index, foe] of game.enemies.entries()) {
+        const spotted = ring(1, index);
+        assert.ok(Math.abs(foe.x - spotted.x) < 1e-9, `second beat ${index} x`);
+        assert.ok(Math.abs(foe.y - spotted.y) < 1e-9, `second beat ${index} y`);
+    }
+});
+
+test('damage numbers and kill streaks follow their own rules', () => {
+    const game = arena('검사');
+    const foe = place(game, 'mite', game.player.x + 18, game.player.y,
+        { recovery: 9, hp: 4000, maxHP: 4000 });
+    game.basic();
+    assert.deepEqual([...game.numbers].map(number => [number.kind, number.amount]),
+        [['damage', 17]]);
+    assert.equal(game.numbers[0].age, 0);
+    assert.equal(game.numbers[0].life, .6);
+
+    game.numbers = [];
+    foe.exposed = 1;
+    game.basic();
+    assert.equal(game.numbers[0].kind, 'crit');
+    assert.equal(game.numbers[0].life, .8);
+
+    game.numbers = [];
+    foe.x = game.player.x + 400;
+    game.basic();
+    assert.deepEqual([...game.numbers], [], 'a miss shows nothing');
+
+    game.player.shield = 50;
+    game.player.invulnerable = 0;
+    game.hurtPlayer(12, foe);
+    assert.deepEqual([...game.numbers], [], 'a blocked hit shows nothing');
+    game.player.shield = 0;
+    game.player.invulnerable = 0;
+    game.hurtPlayer(12, foe);
+    assert.equal(game.numbers[0].kind, 'hurt');
+    assert.equal(game.numbers[0].life, .7);
+
+    game.numbers = [];
+    for (let push = 0; push < 60; push++) game.pushNumber(foe, 5, 'damage', .6);
+    assert.equal(game.numbers.length, 48, 'the oldest numbers drop past 48');
+    until(game, () => game.numbers.length === 0);
+    assert.ok(game.time < 1, 'numbers expire with their own life');
+
+    const kills = arena('검사');
+    assert.deepEqual({ ...kills.streak }, { count: 0, best: 0, idle: 0 });
+    for (let kill = 0; kill < 3; kill++) {
+        place(kills, 'mite', kills.player.x + 18, kills.player.y, { recovery: 9, hp: 1 });
+        kills.basic();
+        tick(kills);
+        kills.combo.idle = 0;
+    }
+    assert.equal(kills.streak.count, 3);
+    assert.equal(kills.streak.best, 3);
+    tick(kills, {}, 310);
+    assert.equal(kills.streak.count, 0, 'the streak lapses after 2.5 s');
+    assert.equal(kills.streak.best, 3, 'the result keeps the best run');
+});
+
+test('a level up marks itself without a cue', () => {
+    const game = arena('검사');
+    game.effects = [];
+    game.xp = game.nextXP;
+    tick(game);
+    const mark = game.effects.find(effect => effect.kind === 'levelup');
+    assert.ok(mark, 'the level up leaves its own mark');
+    assert.equal(mark.tone, 'gold');
+    assert.equal(game.level, 2);
+});
+
+test('the same expedition replays identically with and without a seed', () => {
+    const snapshot = game => JSON.stringify([
+        game.time, game.siteIndex, game.packIndex, game.traceIndex, game.wave,
+        game.kills, game.xp, game.level, game.player, game.enemies, game.numbers,
+        game.streak, game.combo, [...game.augments]
+    ]);
+    for (const seed of [null, 2026, 42]) {
+        const runs = [0, 1].map(() => {
+            const game = seeded(seed, '거너', '드루이드', 'normal');
+            for (let frame = 0; frame < 30 * 45; frame++) {
+                if (game.pendingAugments) chooseBuildAugment(game, false);
+                game.update(1 / 30, approach(game, 108));
+            }
+            return snapshot(game);
+        });
+        assert.equal(runs[0], runs[1], `seed ${seed} replays`);
+    }
+});
+
+test('a new threat waits for its own debut site', t => {
+    const packs = { 9: ['beetle', 'hopper', 'burster'], 13: ['nymph', 'burster', 'lasher'] };
+    const stands = { hopper: 'spitter', lasher: 'beetle' };
+    for (const [debut, pack] of Object.entries(packs).map(([at, pack]) => [Number(at), pack])) {
+        for (const siteIndex of [debut - 1, debut]) {
+            const game = arena('거너');
+            game.siteIndex = siteIndex;
+            game.spawnPack(pack, { x: game.player.x + 90, y: game.player.y });
+            assert.deepEqual(game.enemies.map(foe => foe.kind),
+                siteIndex === debut ? pack : pack.map(kind => stands[kind] ?? kind),
+                `site ${siteIndex}`);
+        }
+    }
+    for (const seed of [2026, 42]) {
+        const game = seeded(seed, '거너', '드루이드', 'easy');
+        const earliest = new Map();
+        for (let frame = 0; frame < 30 * 330 && game.phase === 'playing'; frame++) {
+            if (game.pendingAugments) chooseBuildAugment(game, false);
+            game.update(1 / 30, approach(game, 108));
+            for (const foe of game.enemies) {
+                if (!earliest.has(foe.kind)) earliest.set(foe.kind, game.siteIndex);
+            }
+        }
+        for (const [kind, site] of [['hopper', 9], ['lasher', 13]]) {
+            const seen = earliest.get(kind);
+            t.diagnostic(`seed ${seed} ${kind} first seen at site ${seen}`);
+            assert.ok(seen >= site, `seed ${seed} ${kind} at site ${seen}`);
+        }
+    }
+});
+
+test('a hopper commits to the ground the player was standing on', () => {
+    const game = arena();
+    const { player } = game;
+    const hopper = place(game, 'hopper', player.x + 100, player.y);
+    tick(game);
+    const attack = hopper.attack;
+    assert.equal(attack.kind, 'leap');
+    assert.equal(attack.sequence, 1);
+    assert.ok(Math.abs(attack.duration - .5) < 1e-9);
+    assert.ok(Math.abs(attack.range - 122) < 1e-9);
+    assert.ok(Math.abs(attack.width -
+        2 * Math.asin((22 + player.radius) / 100)) < 1e-9);
+    const landing = { ...attack.landing };
+    assert.deepEqual(landing, { x: player.x, y: player.y });
+    const start = { x: attack.x, y: attack.y };
+    assert.deepEqual(start, { x: hopper.x, y: hopper.y });
+
+    player.x += 120;
+    until(game, () => hopper.attack?.sequence === 2);
+    assert.deepEqual({ ...hopper.attack.landing }, landing, 'the landing never moves');
+    assert.ok(Math.abs(hopper.attack.duration - .28) < 1e-9);
+    assert.deepEqual({ x: hopper.x, y: hopper.y }, start, 'the windup never moves the hopper');
+    tick(game, {}, 12);
+    const flown = 1 - (hopper.attack.remaining + 1 / 120) / hopper.attack.duration;
+    assert.ok(Math.abs(hopper.x - (start.x + (landing.x - start.x) * flown)) < 1e-9, 'mid air');
+    assert.ok(Math.abs(hopper.y - (start.y + (landing.y - start.y) * flown)) < 1e-9, 'mid air');
+    const spared = player.hp;
+    until(game, () => hopper.attack === null);
+    assert.equal(hopper.x, landing.x, 'the landing snaps to the marked ground');
+    assert.equal(hopper.y, landing.y);
+    assert.equal(player.hp, spared, 'a player who left the ground is untouched');
+    assert.ok(Math.abs(hopper.recovery - .9) < .02);
+    assert.ok(Math.abs(hopper.exposed - .9) < .02);
+    assert.ok(game.effects.some(effect => effect.kind === 'leap'), 'the landing leaves a mark');
+
+    const stay = arena();
+    const jumper = place(stay, 'hopper', stay.player.x + 100, stay.player.y);
+    tick(stay);
+    const standing = stay.player.hp;
+    until(stay, () => jumper.attack === null);
+    assert.ok(stay.player.hp < standing, 'standing still takes the landing');
+});
+
+test('a lasher sweeps a ring and leaves its own core safe', () => {
+    for (const [gap, hurts] of [[28, false], [31, true], [66, true], [67, false]]) {
+        const game = arena();
+        const lasher = place(game, 'lasher', game.player.x + 40, game.player.y);
+        const bystander = place(game, 'mite', game.player.x + 40, game.player.y + 40,
+            { recovery: 9 });
+        tick(game);
+        const attack = lasher.attack;
+        assert.equal(attack.kind, 'whip');
+        assert.equal(attack.range, 58);
+        assert.equal(attack.width, Math.PI * 2);
+        assert.equal(attack.inner, 30);
+        assert.ok(Math.abs(attack.duration - .8) < 1e-9);
+        game.player.x = lasher.x;
+        game.player.y = lasher.y + gap;
+        tick(game);
+        assert.ok(Math.abs(attack.angle - Math.PI / 2) < 1e-9, 'the tail tracks the player');
+        assert.ok(Math.abs(lasher.facing - Math.PI / 2) < 1e-9);
+        const standing = game.player.hp;
+        const unharmed = bystander.hp;
+        until(game, () => lasher.attack === null);
+        assert.equal(game.player.hp < standing, hurts, `a player ${gap} from the core`);
+        assert.equal(bystander.hp, unharmed, 'the ring never touches the brood');
+        assert.ok(Math.abs(lasher.recovery - 1.1) < .02);
+        assert.ok(Math.abs(lasher.exposed - 1.1) < .02);
+        assert.ok(game.effects.some(effect => effect.kind === 'whip'));
+    }
+});
+
+test('the dodging bot reads both new telegraphs', () => {
+    const jump = arena();
+    const hopper = place(jump, 'hopper', jump.player.x + 100, jump.player.y);
+    tick(jump);
+    assert.equal(hopper.attack.sequence, 1);
+    assert.ok(dodgeThreat(jump.player, hopper.attack), 'a leap windup reads as a threat');
+    const lash = arena();
+    const lasher = place(lash, 'lasher', lash.player.x + 40, lash.player.y);
+    tick(lash);
+    assert.equal(lasher.attack.kind, 'whip');
+    assert.ok(dodgeThreat(lash.player, lasher.attack), 'a whip windup reads as a threat');
 });
