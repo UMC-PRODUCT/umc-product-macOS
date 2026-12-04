@@ -136,12 +136,6 @@ globalThis.MoltAtmosphere = (() => {
         if (boss?.phase === 3 && boss.hp > 0) {
             draw(ctx, "status/rage", phase, boss.x, boss.y - 10, 30, .47);
         }
-        for (const [status, timer] of [
-            ["stunned", "stun"], ["poisoned", "poison"], ["slowed", "slow"]
-        ]) {
-            const target = game.enemies.find(enemy => enemy[timer] > 0);
-            if (target) draw(ctx, "status/" + status, phase, target.x, target.y - 18, 23, .62);
-        }
     }
 
     function stamp(ctx, id, phase, x, [left, top, width, height]) {

@@ -21,6 +21,7 @@ globalThis.MoltFX = (() => {
             "e:swing": "melee/heavy-cleave",
             shield: "holy/divine-shield impacts/parry",
             block: "impacts/parry impacts/shield-block",
+            "finish:swing": "melee/double-slash",
         },
         "암살자": {
             swing: "melee/dagger-flurry",
@@ -30,11 +31,14 @@ globalThis.MoltFX = (() => {
             "aid:hit": "shadow/dark-explosion shadow/grasping-hands",
             "w:dodge": "explosions/smoke-bomb",
             "e:shot": "shadow/shadow-tendrils",
+            "finish:swing": "melee/thrust",
         },
         "창술사": {
             shot: "melee/thrust",
             swing: "melee/spear-sweep",
             "e:shot": "ice/ice-lance",
+            "follow:shot": "melee/dagger-flurry",
+            "finish:shot": "melee/dagger-flurry",
         },
         "격투가": {
             swing: "melee/uppercut",
@@ -43,6 +47,7 @@ globalThis.MoltFX = (() => {
             "aid:hit": "moves/ground-pound explosions/cartoon-pow impacts/impact-frame",
             "w:shot": "moves/dash-strike",
             "e:zone": "moves/ground-pound",
+            "finish:swing": "melee/heavy-cleave",
         },
         "해머 전사": {
             focus: "lightning/charge-up",
@@ -50,6 +55,7 @@ globalThis.MoltFX = (() => {
             zone: "moves/earth-stomp nature/earth-spike nature/boulder nature/quake",
             hit: "impacts/ground-slam explosions/dirt-explosion impacts/blunt-hit",
             "r:shot": "nature/earth-spike",
+            "finish:swing": "melee/spin-slash",
         },
         "거너": {
             shot: "projectiles/bullet-tracer",
@@ -59,6 +65,7 @@ globalThis.MoltFX = (() => {
             "w:release": "projectiles/muzzle-shotgun",
             "e:shot": "projectiles/laser-bolt",
             hit: "impacts/bullet-impact impacts/ricochet impacts/hit-spark",
+            "finish:release": "projectiles/muzzle-shotgun",
         },
         "궁수": {
             focus: "moves/arrow-shot",
@@ -66,6 +73,7 @@ globalThis.MoltFX = (() => {
             hit: "impacts/hit-spark impacts/ricochet",
             launch: "projectiles/arrow",
             "e:zone": "nature/root-snare",
+            "finish:hit": "impacts/crit-hit",
         },
         "포격수": {
             launch: "projectiles/rocket projectiles/cannonball projectiles/homing-missile " +
@@ -80,6 +88,7 @@ globalThis.MoltFX = (() => {
             "w:zone": "explosions/smoke-bomb",
             "e:zone": "explosions/grenade",
             hit: "impacts/crit-hit",
+            "finish:zone": "explosions/grenade",
         },
         "원소술사": {
             shot: "ice/ice-lance ice/frost-breath ice/ice-crystal",
@@ -93,6 +102,8 @@ globalThis.MoltFX = (() => {
             "e:launch": "fire/fireball",
             "e:zone": "fire/fire-ring",
             "e:hit": "fire/flame-pillar",
+            "finish:shot": "ice/ice-lance",
+            "finish:hit": "ice/ice-spikes",
         },
         "비전술사": {
             shot: "arcane/arcane-beam arcane/arcane-orb arcane/arcane-missiles " +
@@ -106,6 +117,7 @@ globalThis.MoltFX = (() => {
             "w:release": "arcane/spell-charge",
             "e:zone": "shadow/void-orb",
             "r:shot": "arcane/arcane-beam",
+            "finish:shot": "arcane/arcane-missiles",
         },
         "성기사": {
             swing: "melee/sword-slash",
@@ -114,12 +126,14 @@ globalThis.MoltFX = (() => {
             block: "impacts/shield-block impacts/parry holy/feather-burst",
             hit: "holy/smite moves/holy-smite holy/sunburst holy/holy-pillar",
             "w:zone": "nature/healing-bloom",
+            "finish:hit": "holy/holy-pillar",
         },
         "사령술사": {
             shot: "shadow/void-orb fire/spirit-flame shadow/shadow-flames",
             summon: "shadow/necro-skulls shadow/hex-sigil",
             "r:summon": "shadow/necro-skulls",
             hit: "shadow/life-steal shadow/soul-drain shadow/black-hole shadow/eclipse",
+            "finish:shot": "fire/spirit-flame",
         },
         "드루이드": {
             zone: "nature/root-snare nature/thorns nature/leaf-storm nature/tornado",
@@ -128,6 +142,7 @@ globalThis.MoltFX = (() => {
             "w:install": "nature/thorns",
             "w:zone": "nature/thorns",
             "e:zone": "nature/vine-whip",
+            "finish:zone": "nature/thorns",
         },
         "연금술사": {
             install: "nature/toxic-puddle nature/poison-cloud",
@@ -136,6 +151,7 @@ globalThis.MoltFX = (() => {
             "w:zone": "nature/poison-cloud",
             "e:launch": "pickups/potion",
             "e:zone": "nature/acid-splash",
+            "finish:zone": "nature/spore-burst",
         },
         "엔지니어": {
             shot: "projectiles/laser-bolt projectiles/plasma-shot lightning/plasma-ball",
@@ -147,21 +163,25 @@ globalThis.MoltFX = (() => {
             "e:zone": "scifi/emp-blast",
             "r:shot": "lightning/plasma-ball",
             "r:hit": "lightning/zap-hit",
+            "finish:shot": "projectiles/plasma-shot",
         },
         "낫술사": {
             swing: "melee/scythe-reap melee/heavy-cleave",
             zone: "melee/spin-slash shadow/shadow-tendrils",
+            "finish:swing": "melee/heavy-cleave",
         },
         "채찍술사": {
             shot: "melee/whip-crack nature/vine-whip",
             hit: "scifi/tractor-beam impacts/hit-spark",
             swing: "melee/whip-crack",
+            "finish:shot": "nature/vine-whip",
         },
         "원반 사냥꾼": {
             shot: "projectiles/energy-disc",
             hit: "impacts/ricochet arcane/mana-burst",
             "e:install": "projectiles/energy-disc",
             "e:zone": "melee/spin-slash",
+            "finish:hit": "arcane/mana-burst",
         },
         "변신술사": {
             swing: "melee/claw-swipe",
@@ -169,6 +189,7 @@ globalThis.MoltFX = (() => {
             hit: "impacts/blunt-hit",
             "w:zone": "nature/tornado",
             "r:zone": "fire/fire-ring",
+            "finish:hit": "impacts/hit-spark",
         },
     };
 
@@ -375,6 +396,15 @@ globalThis.MoltFX = (() => {
         augment: "holy/blessing holy/feather-burst holy/sunburst",
         revive: "holy/resurrection",
         finisher: "holy/sunburst",
+        crit: "ui/crit-number",
+        telegraph: "ui/exclamation",
+        exposed: "status/confused",
+        mark: "status/cursed",
+        stun: "status/stunned",
+        poison: "status/poisoned",
+        slow: "status/slowed",
+        levelup: "ui/level-up",
+        streak: "ui/confetti",
     };
 
     // Whole-move sprites include anticipation or impact outside the event they accompany.
@@ -392,6 +422,8 @@ globalThis.MoltFX = (() => {
         "moves/meteor-call": [4, 9],
         "moves/pistol-shots": [1, 1],
         "moves/rocket-launcher": [1, 1],
+        "ui/crit-number": [9, 11],
+        "ui/level-up": [0, 2],
     };
 
     function sheetFor(category) {

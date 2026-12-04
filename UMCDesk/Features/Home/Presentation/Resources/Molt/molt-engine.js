@@ -35,7 +35,7 @@
             sites: [[2265, 160, '검은 뿌리', 'hunt'], [2500, 300, '갑충 구덩이'],
                 [2765, 375, '뿌리 매듭', 'trace'], [3070, 245, '속 빈 고목']],
             packs: [['beetle', 'burster', 'beetle'], ['nymph', 'mite', 'burster'],
-                ['beetle', 'spitter', 'burster']],
+                ['beetle', 'hopper', 'burster']],
             traces: [[-85, -40], [42, 72], [-33, -105], [94, -50]],
             quarry: { name: '뿌리 갑충', species: 'beetle', guards: ['burster', 'nymph'] }
         },
@@ -44,24 +44,32 @@
             sites: [[3345, 165, '버려진 고치', 'trace'], [3550, 320, '유리 조각길'],
                 [3755, 375, '사마귀 산란터', 'hunt'], [3940, 181, '둥지 문지기']],
             packs: [['nymph', 'warder', 'nymph'], ['beetle', 'spitter', 'warder'],
-                ['nymph', 'burster', 'beetle']],
+                ['nymph', 'burster', 'lasher']],
             traces: [[-82, 99], [25, -102], [91, 22], [-35, 164], [90, 125]],
             quarry: { name: '유리날개 파수꾼', species: 'nymph', guards: ['warder', 'beetle'] }
         }
     ];
     const sitesPerZone = 4;
+    const sitePlans = { 7: 'nest', 11: 'ambush', 13: 'ambush', 15: 'nest' };
     const world = Object.freeze({
         width: 4320, height: 540,
         sites: Object.freeze(zones.flatMap(({ sites }, region) =>
-            sites.map(([x, y, name, kind = 'clear'], count) => Object.freeze({
-                x, y, name, kind, zone: region + 1, index: region * sitesPerZone + count
-            }))
+            sites.map(([x, y, name, kind = 'clear'], count) => {
+                const index = region * sitesPerZone + count;
+                const plan = kind === 'clear' ? sitePlans[index] ?? 'sweep' : undefined;
+                return Object.freeze({ x, y, name, kind, zone: region + 1, index, plan });
+            })
         )),
         nest: Object.freeze({ x: 4100, y: 270, name: '유리날개 둥지' })
     });
     const arena = { left: 24, right: world.width - 24, top: 32, bottom: world.height - 20 };
     const denOffsets = [[-47, -43], [101, -104], [-76, 110], [108, 89]];
-    const formation = [[-18, 11], [6, -15], [26, 14]];
+    const formation = [[-18, 11], [6, -15], [26, 14], [-4, 26]];
+    const debuts = {
+        hopper: { site: 9, stands: 'spitter' },
+        lasher: { site: 13, stands: 'beetle' }
+    };
+    const ambushRadius = 92;
     const siteApproach = 136;
     const denApproach = 56;
     const traceRadius = 28;
@@ -160,6 +168,45 @@
         ['채찍술사', { tone: 'gold', rate: 0.42, basic: line(18, 108, 9) }],
         ['원반 사냥꾼', { tone: 'arcane', rate: 0.62, basic: line(16, 130, 10, true) }],
         ['변신술사', { tone: 'red', rate: 0.32, basic: arc(15, 56, 1.55) }]
+    ]);
+
+    const beat = (pace, variant, overrides) => ({ pace, variant, ...overrides });
+    const combos = new Map([
+        ['검사', [beat(1, 'open'), beat(1, 'finish', { damage: 25, width: 2.2 })]],
+        ['암살자', [beat(0.7, 'open'),
+            beat(1.35, 'finish', { damage: 14, range: 58, width: 1.1 })]],
+        ['창술사', [beat(1, 'open'), beat(0.62, 'follow', { damage: 14, width: 6 }),
+            beat(0.62, 'finish', { damage: 14, width: 6 })]],
+        ['격투가', [beat(0.8, 'open'), beat(0.8, 'follow', { damage: 14 }),
+            beat(1.5, 'finish', { damage: 16, range: 50, width: 1.7 })]],
+        ['해머 전사', [beat(1, 'open'),
+            beat(0.8, 'finish', { damage: 30, delay: 0.12, width: 2.6 })]],
+        ['거너', [beat(0.85, 'open'), beat(0.85, 'follow', { damage: 9 }),
+            beat(1.33, 'finish', { damage: 9 })]],
+        ['궁수', [beat(0.8, 'open'),
+            beat(1.2, 'finish', { damage: 27, delay: 0.2, range: 197, width: 5 })]],
+        ['포격수', [beat(1, 'open'),
+            beat(0.7, 'finish', { damage: 22, delay: 0.2, range: 27 })]],
+        ['원소술사', [beat(0.9, 'open'), beat(0.9, 'follow', { damage: 19 }),
+            beat(1.3, 'finish', { damage: 23, width: 12, slow: 1.2 })]],
+        ['비전술사', [beat(1, 'open', { side: 1 }),
+            beat(1, 'finish', { damage: 23, side: -1, width: 10 })]],
+        ['성기사', [beat(1, 'open'), beat(1, 'follow', { damage: 23 }),
+            beat(1.2, 'finish', { damage: 28, range: 62, width: 1.9 })]],
+        ['사령술사', [beat(1, 'open'), beat(0.72, 'finish', { damage: 15, width: 6 })]],
+        ['드루이드', [beat(0.85, 'open'),
+            beat(1.2, 'finish', { damage: 22, range: 36, pull: 14 })]],
+        ['연금술사', [beat(0.8, 'open'), beat(0.8, 'follow', { damage: 17 }),
+            beat(1.4, 'finish', { damage: 17, range: 38 })]],
+        ['엔지니어', [beat(1, 'open'), beat(1, 'follow', { damage: 17 }),
+            beat(1, 'finish', { damage: 17, width: 18 })]],
+        ['낫술사', [beat(1, 'open'), beat(0.85, 'finish', { damage: 19, pull: 0 })]],
+        ['채찍술사', [beat(0.8, 'open'),
+            beat(1.25, 'finish', { damage: 19, range: 118, width: 7 })]],
+        ['원반 사냥꾼', [beat(1, 'open'),
+            beat(0.75, 'finish', { damage: 13, range: 100, width: 14 })]],
+        ['변신술사', [beat(1, 'open'), beat(0.65, 'follow', { damage: 10 }),
+            beat(0.65, 'finish', { damage: 10 })]]
     ]);
 
     const ability = (name, description, cooldown, use) =>
@@ -599,6 +646,9 @@
             spitter: { maxHP: 30, radius: 8, speed: 50, damage: 11 },
             burster: { maxHP: 18, radius: 8, speed: 92, damage: 26 },
             warder: { maxHP: 44, radius: 9, speed: 62, damage: 0 },
+            pod: { maxHP: 50, radius: 12, speed: 0, damage: 0 },
+            hopper: { maxHP: 30, radius: 8, speed: 60, damage: 12 },
+            lasher: { maxHP: 56, radius: 10, speed: 60, damage: 13 },
             boss: { maxHP: 3200, radius: 21, speed: 128, damage: 24 }
         };
         const attributes = stats[kind];
@@ -683,7 +733,10 @@
             this.souls = 0;
             this.portal = null;
             this.coil = null;
-            this.swordFollowUp = false;
+            this.combo = { index: 0, idle: 0 };
+            this.numbers = [];
+            this.numberCount = 0;
+            this.streak = { count: 0, best: 0, idle: 0 };
         }
 
         get difficultyName() {
@@ -739,6 +792,8 @@
                         status: 'tracking'
                     };
                 }
+                const pod = this.livingPod();
+                if (pod) return { ...site, x: pod.x, y: pod.y, status: 'fighting' };
                 return { ...site, status: 'fighting' };
             }
             const { x, y } = this.boss ?? world.nest;
@@ -760,12 +815,21 @@
                 return this.quarry ? `${region.quarry.name} 사냥` : `${site.name} · 사냥터로 이동`;
             }
             if (!this.packIndex || this.waitingForDen) return `${site.name} · 서식 굴로 이동`;
-            return `${site.name} · 무리 소탕 ${this.packIndex}/${denOffsets.length}`;
+            if (this.livingPod()) return `${site.name} · 산란낭 파괴`;
+            const beats = `${this.packIndex}/${denOffsets.length}`;
+            if (site.plan === 'ambush') return `${site.name} · 포위 돌파 ${beats}`;
+            return `${site.name} · 무리 소탕 ${beats}`;
         }
 
         get waitingForDen() {
-            return world.sites[this.siteIndex]?.kind === 'clear' && this.packIndex > 0 &&
+            const site = world.sites[this.siteIndex];
+            if (site?.plan === 'ambush' && this.packIndex === 1) return false;
+            return site?.kind === 'clear' && this.packIndex > 0 &&
                 this.packIndex < denOffsets.length && this.enemies.length === 0;
+        }
+
+        livingPod() {
+            return this.enemies.find(target => target.kind === 'pod' && target.hp > 0) ?? null;
         }
 
         denPosition(site) {
@@ -921,6 +985,16 @@
             if (showEffect && player.hp > previous) {
                 this.effect('heal', player, 20, 0.55, { tone: 'gold', ...style });
             }
+            if (showEffect && amount >= 1) this.pushNumber(player, amount, 'heal', 0.8);
+        }
+
+        pushNumber(target, amount, kind, life) {
+            const lane = (this.numberCount++ % 3 - 1) * 4;
+            this.numbers.push({
+                x: target.x + lane, y: target.y - (target.radius ?? 0) - 6,
+                amount: Math.round(amount), kind, age: 0, life
+            });
+            if (this.numbers.length > 48) this.numbers.shift();
         }
 
         tick(input) {
@@ -934,6 +1008,18 @@
             }
             this.haste = Math.max(0, this.haste - step);
             for (const effect of this.effects) effect.remaining -= step;
+            for (const number of this.numbers) number.age += step;
+            if (this.streak.count > 0) {
+                this.streak.idle += step;
+                if (this.streak.idle >= 2.5) {
+                    this.streak.count = 0;
+                    this.streak.idle = 0;
+                }
+            }
+            if (this.cooldowns.attack === 0) {
+                this.combo.idle += step;
+                if (this.combo.idle > 0.55) this.combo.index = 0;
+            }
 
             const x = clamp(input.x || 0, -1, 1);
             const y = clamp(input.y || 0, -1, 1);
@@ -950,10 +1036,7 @@
                         (1 + this.augmentValue('새벽 걸음') / 100);
                     move(player, movement, speed * step);
                 }
-                if (input.attack && !this.cooldowns.attack) {
-                    this.cooldowns.attack = this.cooldownMax.attack;
-                    this.basic();
-                }
+                if (input.attack && !this.cooldowns.attack) this.basic();
                 for (const slot of primarySlots) {
                     if (!input[slot] || this.cooldowns[slot]) continue;
                     this.cooldowns[slot] = this.cooldownMax[slot];
@@ -974,6 +1057,7 @@
             }
             this.collectKills();
             this.effects = this.effects.filter(effect => effect.remaining > 0);
+            this.numbers = this.numbers.filter(number => number.age < number.life);
             if (player.hp <= 0) this.phase = 'lost';
             else if (this.boss && this.boss.hp <= 0) this.phase = 'won';
             else {
@@ -981,6 +1065,7 @@
                 while (this.nextXP && this.xp >= this.nextXP) {
                     this.level++;
                     this.pendingAugments++;
+                    this.effect('levelup', player, 24, 0.7, { tone: 'gold' });
                 }
                 if (this.pendingAugments && !this.cards.length) this.offerAugments();
             }
@@ -1013,12 +1098,25 @@
                 return;
             }
             if (this.packIndex === 0 && distance(this.player, site) > siteApproach) return;
-            const den = this.denPosition(site);
-            if (this.packIndex > 0 && (this.time + 1e-9 < this.nextPackAt ||
-                distance(this.player, den) > denApproach)) return;
+            const pod = this.livingPod();
+            const onTheClock = Boolean(pod) ||
+                (site.plan === 'ambush' && this.packIndex === 1);
+            if (this.packIndex > 0 && (this.time + 1e-9 < this.nextPackAt || (!onTheClock &&
+                distance(this.player, this.denPosition(site)) > denApproach))) return;
 
             const pattern = this.packPattern(site, region);
-            this.spawnPack(region.packs[pattern], den);
+            const pack = region.packs[pattern];
+            if (site.plan === 'nest' && this.packIndex === 0) {
+                const den = this.denPosition(site);
+                const sac = this.makeEnemy('pod', den.x, den.y);
+                this.enemies.push(sac);
+                this.effect('spawn', sac, 12, 0.34, { tone: 'green' });
+                this.spawnPack(pack, den);
+            } else if (pod) {
+                this.spawnPack([...pack, 'mite'], pod);
+            } else {
+                this.spawnPack(pack, this.denPosition(site));
+            }
             this.packIndex++;
             this.nextPackAt = this.time + difficulties[this.difficulty].packInterval;
         }
@@ -1072,18 +1170,32 @@
         }
 
         spawnPack(pack, den, elite = false) {
-            const mirror = this.routeRandom ? Math.floor(this.routeRandom() * 4) : 0;
+            const site = world.sites[this.siteIndex];
+            const plan = site?.kind === 'clear' ? site.plan : 'sweep';
+            const hatch = plan === 'nest' && Boolean(this.livingPod());
+            const ambush = plan === 'ambush' && this.packIndex <= 1;
+            const roll = this.routeRandom ? this.routeRandom() : 0;
+            const mirror = Math.floor(roll * 4);
+            const opening = (this.routeRandom ? roll * Math.PI * 2 : -Math.PI / 2) +
+                this.packIndex * Math.PI / 3;
             for (const [index, kind] of pack.entries()) {
                 let [x, y] = formation[index];
                 if (mirror & 1) x = -x;
                 if (mirror & 2) y = -y;
+                const spot = ambush
+                    ? inArena(offset(this.player, opening + index * Math.PI * 2 / 3,
+                        ambushRadius))
+                    : { x: den.x + x, y: den.y + y };
+                const debut = debuts[kind];
+                const spawned = debut && this.siteIndex < debut.site ? debut.stands : kind;
                 const flank = index === 1 ? 1 : -1;
-                const target = this.makeEnemy(kind, den.x + x, den.y + y, elite && index === 0);
-                target.recovery = 0.4 + index * 0.38;
+                const target = this.makeEnemy(spawned, spot.x, spot.y, elite && index === 0);
+                target.recovery = ambush ? 0.6 + index * 0.2 : 0.4 + index * 0.38;
                 target.facing = angleTo(target, this.player);
                 target.flank = index === 0 || target.kind === 'beetle' ? 0 : flank;
                 this.enemies.push(target);
-                this.effect('spawn', target, target.radius, 0.34, { tone: 'green' });
+                const radius = hatch ? 12 : target.radius;
+                this.effect('spawn', target, radius, 0.34, { tone: 'green' });
             }
             this.wave++;
         }
@@ -1106,7 +1218,7 @@
             target.speed *= tuning.speed;
             target.damage *= tuning.damage;
             target.carapace = kind === 'beetle' && this.siteIndex > 0;
-            target.chargeReady = target.carapace || (this.zone >= 2 && kind === 'nymph');
+            target.chargeReady = target.carapace;
             return target;
         }
 
@@ -1180,23 +1292,21 @@
         basic() {
             const job = this.lead;
             const player = this.player;
+            const chain = combos.get(job);
+            const { pace, variant, ...overrides } = chain[this.combo.index % chain.length];
+            this.combo.index = (this.combo.index + 1) % chain.length;
+            this.combo.idle = 0;
+            this.cooldowns.attack = this.cooldownMax.attack * pace;
             const { target, angle } = this.aim();
             this.face(angle);
-            const attack = { ...jobs.get(job).basic };
+            const attack = { ...jobs.get(job).basic, ...overrides };
             const reach = 1 + this.augmentValue('긴 손잡이') / 100;
             attack.range *= reach;
             if (attack.reach) attack.reach *= reach;
-            const style = { job, angle, channel: 'attack', slot: 'attack' };
+            const style = { job, angle, channel: 'attack', slot: 'attack', variant };
             switch (job) {
-            case '검사':
-                this.swordFollowUp = !this.swordFollowUp;
-                if (!this.swordFollowUp) {
-                    attack.damage = 25;
-                    attack.width = 2.2;
-                }
-                break;
             case '비전술사':
-                style.origin = offset(player, angle + Math.PI / 2, 22);
+                style.origin = offset(player, angle + attack.side * Math.PI / 2, 22);
                 style.angle = target ? angleTo(style.origin, target) : angle;
                 this.portal = { x: player.x, y: player.y };
                 break;
@@ -1415,8 +1525,8 @@
         }
 
         resolve(attack, style) {
-            const { origin, angle, job, tone, channel, slot, fromX, fromY, castAt, returning } =
-                style;
+            const { origin, angle, job, tone, channel, slot, fromX, fromY, castAt, returning,
+                variant } = style;
             const { shape, range, width } = attack;
             const hits = this.enemies.filter(target => {
                 if (target.hp <= 0) return false;
@@ -1430,7 +1540,7 @@
             }
             const visual = {
                 angle, width: shape === 'arc' ? width : undefined, tone, job, channel, slot,
-                fromX, fromY, castAt, returning
+                fromX, fromY, castAt, returning, variant
             };
             if (shape === 'line') {
                 const end = hits.length && !attack.pierce ? hits[0] : offset(origin, angle, range);
@@ -1456,7 +1566,9 @@
             }
         }
 
-        hit(target, attack, { origin = this.player, tone, job, channel, slot, castAt, angle }) {
+        hit(target, attack, { origin = this.player, tone, job, channel, slot, castAt,
+            angle, variant }) {
+            const exposedHit = target.exposed > 0;
             const harvest = attack.harvest && target.mark > 0
                 ? (attack.harvest === true ? 22 : attack.harvest) : 0;
             const reaction = target.poison > 0 ? (attack.react || 0) : 0;
@@ -1488,13 +1600,17 @@
                     angle ?? angleTo(this.player, target));
             }
             target.hp = Math.max(0, target.hp - damage);
+            if (damage >= 1) {
+                this.pushNumber(target, damage, exposedHit ? 'crit' : 'damage',
+                    exposedHit ? 0.8 : 0.6);
+            }
             target.flash = 0.14;
             let duration = 0.17;
             if (channel === 'special' || channel === 'aid') {
                 duration = damage > 40 || target.kind === 'boss' ? 0.55 : 0.48;
             }
             this.effect('hit', target, target.radius + 3, duration, {
-                tone, job, channel, slot, castAt, angle
+                tone, job, channel, slot, castAt, angle, variant
             });
             if (attack.mark) {
                 target.mark = Math.max(target.mark, attack.mark === true ? 3 : attack.mark);
@@ -1509,11 +1625,12 @@
             if (attack.stun) target.stun = Math.max(
                 target.stun, target.kind === 'boss' ? attack.stun / 3 : attack.stun
             );
-            if (target.kind !== 'boss' && attack.push) {
+            const immovable = target.kind === 'boss' || target.kind === 'pod';
+            if (!immovable && attack.push) {
                 move(target, angleTo(this.player, target), attack.push);
             }
             const pull = attack.pull || (attack.hook && target.kind === 'mite' ? 29 : 0);
-            if (target.kind !== 'boss' && pull) {
+            if (!immovable && pull) {
                 const center = attack.pullTowardOrigin ? origin : this.player;
                 const gap = distance(target, center) - target.radius -
                     (attack.pullTowardOrigin ? 0 : this.player.radius);
@@ -1546,6 +1663,11 @@
             if (target.exposed > 0) target.exposed = Math.max(0, target.exposed - step);
             if (target.molt > 0) target.molt = Math.max(0, target.molt - step);
             if (target.warded > 0) target.warded = Math.max(0, target.warded - step);
+            if (target.kind === 'pod') {
+                target.hatching = this.packIndex < denOffsets.length
+                    ? clamp(this.nextPackAt - this.time, 0, 1) : 0;
+                return;
+            }
             const attack = target.attack;
             if (attack) {
                 if (attack.kind === 'charge' && attack.sequence === 2) {
@@ -1563,6 +1685,14 @@
                 if ((attack.kind === 'spit' || attack.kind === 'volley') &&
                     attack.remaining > 0.3) {
                     attack.angle = target.facing = angleTo(target, this.player);
+                }
+                if (attack.kind === 'whip') {
+                    attack.angle = target.facing = angleTo(target, this.player);
+                }
+                if (attack.kind === 'leap' && attack.sequence === 2) {
+                    const flown = 1 - attack.remaining / attack.duration;
+                    target.x = attack.x + (attack.landing.x - attack.x) * flown;
+                    target.y = attack.y + (attack.landing.y - attack.y) * flown;
                 }
                 attack.remaining -= step;
                 if (attack.remaining <= 0) this.enemyStrike(target, attack);
@@ -1616,6 +1746,42 @@
                 }
                 return;
             }
+            if (target.kind === 'hopper') {
+                const gap = distance(target, player);
+                if (gap > 132) {
+                    const slowdown = target.slow > 0 ? 0.55 : 1;
+                    const flank = gap > 55 ? (target.flank || 0) * 0.55 : 0;
+                    move(target, direction + flank, target.speed * slowdown * step);
+                    return;
+                }
+                const duration = 0.5;
+                const span = 2 * Math.asin(Math.min(1, (22 + player.radius) /
+                    Math.max(gap, 1)));
+                target.attack = {
+                    kind: 'leap', x: target.x, y: target.y,
+                    landing: { x: player.x, y: player.y }, angle: direction,
+                    range: gap + 22, width: span,
+                    sequence: 1, remaining: duration, duration
+                };
+                return;
+            }
+            if (target.kind === 'lasher') {
+                const gap = distance(target, player);
+                if (gap > 50) {
+                    const slowdown = target.slow > 0 ? 0.55 : 1;
+                    const flank = gap > 55 ? (target.flank || 0) * 0.55 : 0;
+                    move(target, direction + flank, target.speed * slowdown * step);
+                    return;
+                }
+                const duration = 0.8;
+                target.attack = {
+                    kind: 'whip', x: target.x, y: target.y, angle: direction,
+                    range: 58, width: Math.PI * 2,
+                    inner: target.radius + player.radius + 12,
+                    sequence: 1, remaining: duration, duration
+                };
+                return;
+            }
             if (target.kind === 'burster') {
                 const gap = distance(target, player);
                 if (gap <= 30) {
@@ -1661,13 +1827,15 @@
                 return;
             }
             if (!charge && gap <= reach) {
+                const gore = target.kind === 'beetle';
                 const duration = boss && target.phase === 3 ? 0.51 :
-                    glasswing ? 0.66 : target.kind === 'beetle' ? 0.57 : 0.33;
+                    glasswing ? 0.66 : gore ? 0.57 : 0.33;
                 target.attack = {
-                    kind: glasswing ? 'slash' : 'bite',
+                    kind: gore ? 'gore' : glasswing ? 'slash' : 'bite',
                     x: target.x, y: target.y, angle: direction, initialAngle: direction,
-                    range: boss ? 103 : glasswing ? 62 : reach + 5,
-                    width: boss ? 1.82 : 1.65, sequence: 1, remaining: duration, duration
+                    range: boss ? 103 : glasswing ? 62 : gore ? reach + 14 : reach + 5,
+                    width: gore ? 0.8 : boss ? 1.82 : 1.65,
+                    sequence: 1, remaining: duration, duration
                 };
                 if (boss) target.pattern++;
                 return;
@@ -1745,6 +1913,32 @@
                 target.attack = null;
                 target.recovery = 1.0;
                 target.exposed = 1.0;
+                return;
+            }
+            if (attack.kind === 'leap') {
+                if (attack.sequence === 1) {
+                    const duration = 0.28;
+                    target.attack = { ...attack, sequence: 2, remaining: duration, duration };
+                    return;
+                }
+                target.x = attack.landing.x;
+                target.y = attack.landing.y;
+                this.effect('leap', attack.landing, 22, 0.3, { tone: 'green' });
+                if (distance(attack.landing, this.player) <= 22 + this.player.radius) {
+                    this.hurtPlayer(target.damage, target);
+                }
+                target.attack = null;
+                target.recovery = target.exposed = 0.9;
+                return;
+            }
+            if (attack.kind === 'whip') {
+                this.effect('whip', target, 58, 0.3, { angle, tone: 'red' });
+                const gap = distance(target, this.player);
+                if (gap > attack.inner && gap <= 58 + this.player.radius) {
+                    this.hurtPlayer(target.damage, target);
+                }
+                target.attack = null;
+                target.recovery = target.exposed = 1.1;
                 return;
             }
             if (attack.kind === 'charge') {
@@ -1827,6 +2021,7 @@
             const carapace = this.zone >= rootCarapace.zone ? rootCarapace.protection : 0;
             const protection = 1 - (this.augmentValue('갑각 외투') + carapace) / 100;
             player.hp = Math.max(0, player.hp - damage * protection);
+            this.pushNumber(player, damage * protection, 'hurt', 0.7);
             player.invulnerable = 0.47;
             move(player, angleTo(source, player), 11);
             this.effect('hurt', player, 16, 0.34, { tone: 'red' });
@@ -1838,6 +2033,9 @@
                 if (target.hp > 0) return true;
                 this.kills++;
                 this.xp++;
+                this.streak.count++;
+                this.streak.best = Math.max(this.streak.best, this.streak.count);
+                this.streak.idle = 0;
                 if (target.kind === 'nymph') this.glasswingHunted = true;
                 if (this.lead === '사령술사') this.souls++;
                 if (this.player.hp > 0 && target.kind !== 'boss') {

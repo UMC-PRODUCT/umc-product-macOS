@@ -7,100 +7,139 @@ globalThis.MoltSkillFX = (() => {
         "검사": [
             ["parry", "#80564b", "#edac61", "#fff8ca", 22, 7, 26],
             ["blade", "#663e32", "#ffa456", "#fff0ab", 46, 10, 13],
-            ["pommel", "#704d43", "#d1af8a", "#fff6de", 32, 14, 14]
+            ["pommel", "#704d43", "#d1af8a", "#fff6de", 32, 14, 14],
+            ["cut", "#6f4a3f", "#d99a5c", "#ffeec0", 36, 6, 9],
+            ["crescent", "#8a4a2c", "#ffb24a", "#fffbe0", 58, 14, 28]
         ],
         "암살자": [
             ["shade", "#41244e", "#9f61d6", "#f2c8ff", 25, 10, 11],
             ["veil", "#353047", "#827798", "#d2c8ef", 21, 12, 16],
-            ["dagger", "#442547", "#ad4c9e", "#ffc1ee", 20, 5, 15]
+            ["dagger", "#442547", "#ad4c9e", "#ffc1ee", 20, 5, 15],
+            ["stab", "#3b2848", "#8f62b8", "#e4c6f5", 28, 4, 8],
+            ["eclipse", "#2f1d42", "#a55ce6", "#f8d6ff", 40, 13, 30]
         ],
         "창술사": [
             ["spearSweep", "#37484f", "#68c9d1", "#deffec", 47, 6, 22],
             ["spear", "#295863", "#5bb8bd", "#cdfbee", 29, 5, 13],
-            ["pin", "#274657", "#4a9cab", "#b8fffc", 31, 7, 10]
+            ["pin", "#274657", "#4a9cab", "#b8fffc", 31, 7, 10],
+            ["lance", "#2f4f58", "#5fb4bb", "#d2f7ea", 26, 4, 9],
+            ["skewer", "#235a66", "#5fdde0", "#e8fff6", 62, 9, 24]
         ],
         "격투가": [
             ["uppercut", "#71362c", "#f27552", "#ffddad", 23, 15, 28],
             ["shoulder", "#792f21", "#e35e37", "#ffb77b", 23, 14, 16],
-            ["trip", "#6f4735", "#d98b4d", "#ffdcb4", 31, 8, 5]
+            ["trip", "#6f4735", "#d98b4d", "#ffdcb4", 31, 8, 5],
+            ["jab", "#6c3a2f", "#dd7450", "#ffd9b0", 24, 7, 10],
+            ["flurry", "#7e2f20", "#ff7a4a", "#ffe6bd", 38, 16, 30]
         ],
         "해머 전사": [
             ["slam", "#66422c", "#cf7843", "#ffcf80", 29, 16, 33],
             ["bastion", "#4e4640", "#a79b80", "#f9e3a6", 20, 14, 30],
-            ["hammer", "#563b34", "#d89662", "#ffe0ac", 46, 17, 13]
+            ["hammer", "#563b34", "#d89662", "#ffe0ac", 46, 17, 13],
+            ["maul", "#5c3f30", "#c9824e", "#ffd699", 40, 11, 12],
+            ["quake", "#6e4526", "#e58a3c", "#ffe08e", 52, 18, 36]
         ],
         "거너": [
             ["round", "#7c4729", "#ffb644", "#fff4ac", 17, 5, 13],
             ["recoil", "#744123", "#ed9735", "#ffeab3", 25, 10, 14],
-            ["slug", "#453b54", "#d9a7fa", "#faf1ff", 28, 6, 15]
+            ["slug", "#453b54", "#d9a7fa", "#faf1ff", 28, 6, 15],
+            ["pellet", "#70452b", "#eeaa48", "#fff0b4", 12, 3, 11],
+            ["barrage", "#84491f", "#ffc23a", "#fffbd0", 34, 11, 18]
         ],
         "궁수": [
             ["needle", "#355b38", "#9ad266", "#ecffa8", 28, 6, 14],
             ["fletch", "#375236", "#d3b568", "#fff1b0", 22, 5, 16],
-            ["snare", "#405739", "#8bc975", "#daf5a1", 23, 7, 26]
+            ["snare", "#405739", "#8bc975", "#daf5a1", 23, 7, 26],
+            ["shaft", "#365538", "#8fc463", "#e6f9a8", 24, 4, 12],
+            ["rain", "#2f6034", "#a6e25e", "#f6ffb8", 40, 9, 34]
         ],
         "포격수": [
             ["shell", "#762f23", "#f37832", "#ffe099", 33, 14, 61],
             ["chaff", "#43414b", "#938190", "#e8cfc4", 25, 14, 24],
-            ["mine", "#5d3f32", "#e59139", "#fff4a7", 24, 11, 16]
+            ["mine", "#5d3f32", "#e59139", "#fff4a7", 24, 11, 16],
+            ["lob", "#6a3326", "#e07a38", "#ffdc9c", 22, 8, 14],
+            ["salvo", "#7e2c1c", "#ff7a28", "#fff0a8", 46, 18, 68]
         ],
         "원소술사": [
             ["lightning", "#4a4f98", "#8aa4ff", "#f2edff", 19, 7, 19],
             ["ice", "#2e5576", "#68cbed", "#e5fdff", 28, 8, 30],
-            ["ember", "#872c20", "#f97037", "#ffe1a2", 22, 11, 37]
+            ["ember", "#872c20", "#f97037", "#ffe1a2", 22, 11, 37],
+            ["frostBolt", "#2f5270", "#6cbfe2", "#e2f9ff", 18, 5, 12],
+            ["tempest", "#3f4aa0", "#8fb2ff", "#f8f4ff", 48, 12, 40]
         ],
         "비전술사": [
             ["portal", "#44275d", "#a775ef", "#f1d6ff", 18, 8, 34],
             ["beam", "#333064", "#8c8bfd", "#d7ddff", 23, 6, 21],
-            ["void", "#4c2155", "#bd62d8", "#f3cff5", 24, 10, 24]
+            ["void", "#4c2155", "#bd62d8", "#f3cff5", 24, 10, 24],
+            ["mote", "#3d2c5c", "#9a78e6", "#e6d6ff", 16, 5, 13],
+            ["rift", "#3f1f66", "#b47aff", "#f8e2ff", 36, 12, 38]
         ],
         "성기사": [
             ["sanctuary", "#76633c", "#d8b75a", "#fff4ac", 23, 11, 31],
             ["blessing", "#486332", "#b6dc75", "#fcffd9", 24, 8, 30],
-            ["shieldRam", "#746237", "#d7c265", "#ffefb3", 30, 12, 24]
+            ["shieldRam", "#746237", "#d7c265", "#ffefb3", 30, 12, 24],
+            ["mace", "#6c5b3a", "#cdb05c", "#fff1b0", 34, 8, 11],
+            ["judgment", "#7e6a34", "#ecc855", "#fffbd0", 44, 15, 36]
         ],
         "사령술사": [
             ["spirit", "#433252", "#ac80d3", "#edcdfa", 25, 7, 30],
             ["tether", "#3e415f", "#878bc5", "#dddbf7", 22, 6, 16],
-            ["soul", "#2c504c", "#6dbaa2", "#caffe6", 23, 10, 23]
+            ["soul", "#2c504c", "#6dbaa2", "#caffe6", 23, 10, 23],
+            ["wisp", "#3d3350", "#9c7fc4", "#e6d0f5", 20, 4, 13],
+            ["legion", "#3b2a56", "#b98ae6", "#f5dcff", 38, 11, 34]
         ],
         "드루이드": [
             ["roots", "#504327", "#85ac51", "#edfcb0", 31, 10, 24],
             ["thorns", "#4d4830", "#87b55a", "#d9f6a0", 26, 8, 29],
-            ["vines", "#385738", "#75ba6a", "#e1ffb7", 28, 7, 23]
+            ["vines", "#385738", "#75ba6a", "#e1ffb7", 28, 7, 23],
+            ["sprout", "#4a4529", "#7fa851", "#e2f5ab", 20, 6, 14],
+            ["grove", "#4f4a22", "#93c24f", "#f4ffb8", 48, 13, 36]
         ],
         "연금술사": [
             ["venom", "#46482c", "#93ad4c", "#ebff9c", 26, 8, 17],
             ["mist", "#32554b", "#73b6a5", "#ddffdf", 26, 11, 22],
-            ["flask", "#54334f", "#bf68a6", "#ffd8f0", 22, 9, 34]
+            ["flask", "#54334f", "#bf68a6", "#ffd8f0", 22, 9, 34],
+            ["dram", "#3f4a30", "#88a857", "#e6f7a6", 20, 7, 12],
+            ["miasma", "#3f5226", "#a4c645", "#f4ffa6", 46, 14, 36]
         ],
         "엔지니어": [
             ["coil", "#3d5365", "#6bd4d6", "#d7ffff", 22, 10, 29],
             ["pressure", "#444c67", "#7fa9d8", "#e3edff", 36, 6, 14],
-            ["discharge", "#313c78", "#6aaaff", "#f1f7ff", 32, 7, 26]
+            ["discharge", "#313c78", "#6aaaff", "#f1f7ff", 32, 7, 26],
+            ["rivet", "#3c4e62", "#6fc3cf", "#d6f8fb", 16, 5, 11],
+            ["overload", "#2f4478", "#62b8ff", "#f4fbff", 44, 10, 32]
         ],
         "낫술사": [
             ["reap", "#54433f", "#b9a1a3", "#fff0e8", 36, 11, 16],
             ["scytheBack", "#343e52", "#879cc2", "#ecebff", 41, 12, 20],
-            ["moon", "#50466c", "#b0a3ea", "#fff1ff", 52, 9, 28]
+            ["moon", "#50466c", "#b0a3ea", "#fff1ff", 52, 9, 28],
+            ["sickle", "#4d4040", "#ac989c", "#f7ebe6", 42, 7, 11],
+            ["harvest", "#4a4266", "#b8a8f2", "#fff6ff", 60, 14, 30]
         ],
         "채찍술사": [
             ["hook", "#643d2c", "#dc8b4e", "#ffd6a9", 22, 7, 16],
             ["chain", "#4a4038", "#b5a584", "#f6e7be", 29, 5, 6],
-            ["lash", "#6b3b36", "#d97455", "#ffe0b4", 43, 5, 14]
+            ["lash", "#6b3b36", "#d97455", "#ffe0b4", 43, 5, 14],
+            ["crack", "#5e3b2e", "#cf8450", "#ffd9ae", 22, 4, 9],
+            ["maelstrom", "#703a2a", "#f08a4a", "#ffe8be", 54, 9, 22]
         ],
         "원반 사냥꾼": [
             ["disc", "#55366c", "#b185ef", "#f4dfff", 17, 10, 18],
             ["crossDisc", "#42426c", "#9cafff", "#e8dfff", 15, 12, 25],
-            ["orbit", "#59346b", "#be80d8", "#ffcff6", 25, 10, 19]
+            ["orbit", "#59346b", "#be80d8", "#ffcff6", 25, 10, 19],
+            ["chakram", "#4d3566", "#a482e2", "#eedcff", 13, 7, 11],
+            ["cyclone", "#553074", "#c088ff", "#fbe6ff", 30, 16, 26]
         ],
         "변신술사": [
             ["pounce", "#753732", "#ed734d", "#ffd7a1", 26, 12, 17],
             ["mane", "#62452c", "#e49645", "#ffe3a4", 26, 13, 18],
-            ["claws", "#682b30", "#ec5d52", "#ffd4b2", 36, 6, 16]
+            ["claws", "#682b30", "#ec5d52", "#ffd4b2", 36, 6, 16],
+            ["rake", "#6a3330", "#de6a4e", "#ffd2a8", 32, 5, 10],
+            ["savage", "#7a2a2c", "#ff664c", "#ffe0b8", 46, 12, 28]
         ]
     };
-    const slots = new Map([["special", 0], ["w", 1], ["e", 2]]);
+    const slots = new Map([["special", 0], ["w", 1], ["e", 2], ["attack", 3],
+        ["r", 4], ["aid", 0], ["dodge", 3]]);
 
     const clamp = value => Math.max(0, Math.min(1, value));
     const mix = (from, to, phase) => from + (to - from) * phase;
@@ -227,22 +266,31 @@ globalThis.MoltSkillFX = (() => {
             still ? .3 : progress * 1.8 + .3, still ? 3 : 6);
         upright(frame, base, outline, faceWidth * (.68 + .32 * Math.abs(yaw)),
             height, impact ? 3 : 5, yaw * (impact ? 8 : 4), ink, alpha);
-        if (form === "sanctuary" || impact) {
+        if (form === "sanctuary" || form === "judgment" || impact) {
             chip(frame, at(base, angle + Math.PI / 2, faceWidth + 4), 4, 12, ink, alpha);
         }
     }
 
+    const tripleBlades = new Set(["claws", "flurry", "savage"]);
+    const doubleBlades = new Set(["jab", "rake"]);
+    const narrowSweeps = new Set(["pommel", "stab", "jab", "mace"]);
+    const wideSweeps = new Set(["moon", "lash", "sickle", "crescent", "maelstrom", "judgment"]);
+    const edgedForms = new Set(["spearSweep", "lash", "claws", "stab", "sickle", "rake",
+        "maelstrom", "savage"]);
+    const bluntForms = new Set(["hammer", "pommel", "jab", "maul", "mace"]);
+
     function swing(frame, point, angle, ink, alpha, progress, still) {
-        const { form, width, height, reach } = ink;
-        const fists = form === "uppercut";
+        const { form, width, height, reach, variant } = ink;
+        const fists = form === "uppercut" || form === "flurry";
         if (form === "shieldRam") {
             guard(frame, point, angle, ink, alpha, progress, still, true);
             return;
         }
-        const blades = form === "claws" ? 3 : 1;
-        const span = form === "pommel" ? 1.55 : form === "moon" || form === "lash" ? 2.65 : 2.16;
+        const blades = tripleBlades.has(form) ? 3 : doubleBlades.has(form) ? 2 : 1;
+        const span = narrowSweeps.has(form) ? 1.55 : wideSweeps.has(form) ? 2.65 : 2.16;
         const count = still ? 3 : 6;
-        const sweep = still ? 0 : (progress - .32) * (form === "scytheBack" ? -1.8 : 1.7);
+        const back = form === "scytheBack" || (form === "sickle" && variant === "finish");
+        const sweep = still ? 0 : (progress - .32) * (back ? -1.8 : 1.7);
         for (let blade = 0; blade < blades; blade++) {
             const lane = blade - (blades - 1) / 2;
             for (let index = 0; index < count; index++) {
@@ -254,8 +302,8 @@ globalThis.MoltSkillFX = (() => {
                 const roll = Math.cos(yaw + progress * 2) * width * .48;
                 const elevation = fists ? 8 + height * (.39 + progress) * bell :
                     height * (.7 + .39 * Math.sin(yaw + .9)) + bell * 5 + lane * 4;
-                const edge = form === "spearSweep" || form === "lash" || form === "claws";
-                const blunt = form === "hammer" || form === "pommel" || fists;
+                const edge = edgedForms.has(form);
+                const blunt = bluntForms.has(form) || fists;
                 const outline = blunt ? arcSegment : knife;
                 if (blade === 0 && index % 2 === 0) {
                     shadow(frame, foot, 7 + width * .49, 2.7 + width * .1, alpha * .64);
@@ -271,7 +319,7 @@ globalThis.MoltSkillFX = (() => {
         if (still) return;
         const { x, y, toX, toY, angle } = effect;
         const { form } = ink;
-        const shade = form === "shade" || form === "veil";
+        const shade = form === "shade" || form === "veil" || form === "eclipse";
         const reverse = form === "recoil" || form === "pressure";
         for (let index = 1; index <= 3; index++) {
             const fraction = index / 4;
@@ -291,10 +339,14 @@ globalThis.MoltSkillFX = (() => {
         spear: arrow, pin: arrow, needle: arrow, fletch: arrow, snare: arrow,
         dagger: knife, slug: knife, shell: canister, chaff: canister, ember: gem, flask: vial,
         disc: wheel, crossDisc: wheel, hook: link, chain: link, shoulder: block, pounce: knife,
-        spirit: skull, soul: gem
+        spirit: skull, soul: gem,
+        lance: knife, shaft: arrow, lob: canister, frostBolt: facet, mote: gem, wisp: streak,
+        rivet: canister, chakram: wheel, skewer: arrow, flurry: block, quake: block, rain: arrow,
+        salvo: canister, legion: skull, cyclone: wheel
     };
-    const discs = new Set(["disc", "crossDisc"]);
-    const lines = new Set(["beam", "lightning", "chain", "tether", "hook"]);
+    const discs = new Set(["disc", "crossDisc", "chakram", "cyclone"]);
+    const lines = new Set(["beam", "lightning", "chain", "tether", "hook",
+        "crack", "barrage", "rift", "overload"]);
 
     function projectile(frame, effect, ink, alpha, progress, still) {
         const { form, reach, width, height } = ink;
@@ -358,10 +410,15 @@ globalThis.MoltSkillFX = (() => {
 
     const uprightForms = {
         ice: crystal, roots: spikeBent, thorns: spike, vines: spikeBent, snare: spike,
-        slam: stone, shell: stone, ember: spike, flask: crystal, mine: gem, spirit: skull
+        slam: stone, shell: stone, ember: spike, flask: crystal, mine: gem, spirit: skull,
+        lob: stone, sprout: spike, rain: spike, salvo: stone, judgment: shield, grove: spikeBent
     };
-    const softForms = new Set(["shade", "chaff", "mist", "venom", "void", "mane"]);
-    const electricForms = new Set(["coil", "discharge"]);
+    const softForms = new Set(["shade", "chaff", "mist", "venom", "void", "mane",
+        "dram", "eclipse", "miasma", "savage"]);
+    const electricForms = new Set(["coil", "discharge", "tempest", "overload"]);
+
+    const radialForms = new Set(["trip", "reap", "pressure", "quake", "harvest", "maelstrom"]);
+    const lowForms = new Set(["chaff", "venom", "dram"]);
 
     function area(frame, point, angle, ink, alpha, progress, still) {
         const { form, dark, reach, width, height } = ink;
@@ -372,8 +429,8 @@ globalThis.MoltSkillFX = (() => {
         }
         const soft = softForms.has(form);
         const electric = electricForms.has(form);
-        const radial = form === "trip" || form === "reap" || form === "pressure";
-        const elevation = form === "chaff" || form === "venom" ? height * .6 : height;
+        const radial = radialForms.has(form);
+        const elevation = lowForms.has(form) ? height * .6 : height;
         const size = reach * (still ? .7 : .6 + progress * .36);
         const spread = !still && soft ? progress * .8 : 0;
         const count = still ? 3 : soft || radial ? 6 : 5;
@@ -398,7 +455,7 @@ globalThis.MoltSkillFX = (() => {
                     alpha * (soft ? .78 : .96));
             }
         }
-        if (form === "void" || form === "portal") {
+        if (form === "void" || form === "portal" || form === "eclipse") {
             portal(frame, point, angle, ink, alpha * .84, progress, still);
         }
     }
@@ -448,13 +505,14 @@ globalThis.MoltSkillFX = (() => {
 
     function charge(frame, point, angle, ink, alpha, progress, still) {
         const grip = at(point, angle, 14);
-        const hammer = ink.form === "slam";
+        const hammer = ink.form === "slam" || ink.form === "maul";
         shadow(frame, grip, 9, 3.6, alpha * .75);
         if (hammer) {
             upright(frame, grip, block, 8, 24 + progress * 7, 4, -5, ink, alpha);
             bevel(frame, grip, angle, block, 14, 8, 24 + progress * 7, 3, ink, alpha);
         } else {
-            bevel(frame, grip, angle, ink.form === "needle" ? arrow : knife,
+            bevel(frame, grip, angle,
+                ink.form === "needle" || ink.form === "shaft" ? arrow : knife,
                 (still ? .7 : .55 + progress * .31) * ink.reach, ink.width * .62, 15,
                 still ? 2 : 2 + progress * 3, ink, alpha);
         }
@@ -512,10 +570,13 @@ globalThis.MoltSkillFX = (() => {
         if (!terminalFade) return frame;
         const impacts = new Set();
         for (const effect of game.effects) {
-            const { slot, kind, duration, remaining, job } = effect;
+            const { slot, kind, duration, remaining, channel } = effect;
+            const job = effect.job || (slot === "dodge" ? game.lead : undefined);
             const index = slots.get(slot);
             const paint = renderers[kind];
-            if (index === undefined || job !== game.lead || !paint || remaining <= terminalAge) {
+            const owned = job === game.lead || job === game.aid;
+            if (index === undefined || !owned || !styles[job] || !paint ||
+                channel === "echo" || remaining <= terminalAge) {
                 continue;
             }
             const point = kind === "shield" ? game.player : effect;
@@ -527,16 +588,23 @@ globalThis.MoltSkillFX = (() => {
                 if (age > .14 || impacts.has(slot)) continue;
                 impacts.add(slot);
             }
-            const [form, dark, color, light, reach, width, height] = styles[job][index];
+            const [form, dark, color, light, span, width, height] = styles[job][index];
+            const variant = effect.variant;
+            const finish = variant === "finish";
+            const reach = finish ? span * 1.15 : span;
+            const lift = finish ? height + 3 : height;
+            const basic = index === 3;
             const progress = still ? .3 : clamp(age / duration);
             const life = kind === "hit" ? 1 - age / .14 :
                 clamp((remaining - terminalAge) / duration * 2.3);
-            const alpha = life * terminalFade * (still ? .76 : .9);
-            const ink = { form, dark, color, light, reach, width: width + stage * .6,
-                height: height + stage * 1.6, thickness: (still ? 2.5 : 3.4) + stage * .74 };
+            const alpha = life * terminalFade * (still ? .76 : .9) * (basic ? .8 : 1);
+            const ink = { form, dark, color, light, reach, variant,
+                width: width + stage * .6, height: lift + stage * 1.6,
+                thickness: (still ? 2.5 : 3.4) + stage * .74 };
             const before = frame.solids.length;
             paint(frame, effect, ink, alpha, progress, still, game.player);
-            if (stage && !still && (kind === "swing" || kind === "zone") && progress > .24) {
+            if (stage && !still && !basic &&
+                (kind === "swing" || kind === "zone") && progress > .24) {
                 const spark = at(effect, effect.angle, reach * .74, -width - stage * 2);
                 chip(frame, spark, 2 + stage, 5 + progress * 8, ink, alpha * .72);
             }
